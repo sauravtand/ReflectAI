@@ -256,5 +256,5 @@ export function NewJournalEditor({
         </Card>
       )}
     </>
-  );
+  ); 
 }
