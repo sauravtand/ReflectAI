@@ -16,8 +16,29 @@ type JournalMode = "traditional" | "ai_assisted";
 export function NewJournalEditor({
   aiEnabled,
 }: NewJournalEditorProps) {
+  // const [title, setTitle] = useState("");
+  // const [content, setContent] = useState("");
+  // const [fragments, setFragments] = useState([
+  //   {
+  //     id: crypto.randomUUID(),
+  //     text: "",
+  //   },
+  // ]);
+
   const [title, setTitle] = useState("");
-  const [content, setContent] = useState("");
+
+  const [fragments, setFragments] = useState([
+    {
+      id: crypto.randomUUID(),
+      text: "",
+    },
+  ]);
+
+  const combinedContent = fragments
+    .map((fragment) => fragment.text.trim())
+    .filter(Boolean)
+    .join("\n\n");
+
   const [journalId, setJournalId] = useState<string | null>(null);
   const [journalMode, setJournalMode] =
     useState<JournalMode>("traditional");
@@ -30,9 +51,18 @@ export function NewJournalEditor({
     setSaveError("");
   }
 
+  // function validateContent() {
+  //   if (!content.trim()) {
+  //     setSaveError("Write something before saving the journal.");
+  //     return false;
+  //   }
+
+  //   return true;
+  // }
+
   function validateContent() {
-    if (!content.trim()) {
-      setSaveError("Write something before saving the journal.");
+    if (!combinedContent.trim()) {
+      setSaveError("Write at least one fragment before saving.");
       return false;
     }
 
@@ -47,11 +77,22 @@ export function NewJournalEditor({
     }
 
     startSaving(async () => {
+      // const result = await saveJournalDraft({
+      //   journalId,
+      //   title,
+      //   content: combinedContent,
+      //   mode: journalMode,
+      // });
+
       const result = await saveJournalDraft({
         journalId,
         title,
-        content,
+        content: combinedContent,
         mode: journalMode,
+        fragments: fragments.map((fragment, index) => ({
+          sequenceNo: index + 1,
+          text: fragment.text,
+        })),
       });
 
       if (!result.success) {
@@ -74,7 +115,7 @@ export function NewJournalEditor({
       return;
     }
 
-    if (content.trim().length < 10) {
+    if (combinedContent.trim().length < 10) {
       setSaveError(
         "Write at least 10 characters before starting AI assistance.",
       );
@@ -82,11 +123,22 @@ export function NewJournalEditor({
     }
 
     startSaving(async () => {
+      // const result = await saveJournalDraft({
+      //   journalId,
+      //   title,
+      //   content: combinedContent,
+      //   mode: "ai_assisted",
+      // });
+
       const result = await saveJournalDraft({
         journalId,
         title,
-        content,
+        content: combinedContent,
         mode: "ai_assisted",
+        fragments: fragments.map((fragment, index) => ({
+          sequenceNo: index + 1,
+          text: fragment.text,
+        })),
       });
 
       if (!result.success) {
@@ -103,13 +155,19 @@ export function NewJournalEditor({
   }
 
   function handleFinalContent(finalContent: string) {
-    setContent(finalContent);
+    setFragments([
+      {
+        id: crypto.randomUUID(),
+        text: finalContent,
+      },
+    ]);
+
     setSaveMessage(
       "The accepted reflection is now the final journal content.",
     );
+
     setSaveError("");
   }
-
   return (
     <>
       <Card className="mx-auto max-w-3xl">
@@ -150,6 +208,57 @@ export function NewJournalEditor({
           Journal content
         </label>
 
+        <div className="mt-5 space-y-4">
+          <h3 className="font-semibold text-lg">
+            Journal Fragments
+          </h3>
+
+          {fragments.map((fragment, index) => (
+            <div
+              key={fragment.id}
+              className="rounded-xl border border-input p-4"
+            >
+              <p className="mb-2 text-sm text-muted-foreground">
+                Fragment {index + 1}
+              </p>
+
+              <textarea
+                value={fragment.text}
+                onChange={(event) => {
+                  setFragments(
+                    fragments.map((fragment, i) =>
+                      i === index
+                        ? {
+                          ...fragment,
+                          text: event.target.value,
+                        }
+                        : fragment,
+                    ),
+                  );
+                }}
+                className="min-h-24 w-full resize-y rounded-lg border border-input p-3"
+                placeholder="Write a thought, event, feeling, or observation..."
+              />
+            </div>
+          ))}
+
+          <button
+            type="button"
+            onClick={() =>
+              setFragments([
+                ...fragments,
+                {
+                  id: crypto.randomUUID(),
+                  text: "",
+                },
+              ])
+            }
+            className="rounded-full border border-border px-4 py-2 font-semibold"
+          >
+            + Add Fragment
+          </button>
+        </div>
+        {/*
         <textarea
           id="journal-content"
           name="content"
@@ -161,7 +270,9 @@ export function NewJournalEditor({
           className="mt-5 min-h-72 w-full resize-y rounded-xl border border-input bg-background p-4 leading-7 outline-none focus:ring-2 focus:ring-primary"
           placeholder="Start writing what is on your mind..."
           maxLength={12000}
-        />
+        /> */}
+
+
 
         {saveError && (
           <div
@@ -215,7 +326,7 @@ export function NewJournalEditor({
             <AiJournalAssistant
               journalId={journalId}
               title={title}
-              content={content}
+              content={combinedContent}
               onFinalContent={handleFinalContent}
             />
           </div>
