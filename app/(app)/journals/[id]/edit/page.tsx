@@ -3,6 +3,7 @@ import { connection } from "next/server";
 
 import { createClient } from "@/lib/supabase/server";
 import { ContinueJournalEditor } from "@/components/journals/continue-journal-editor";
+import { AiJournalReview } from "@/components/journals/ai-journal-review";
 
 export default async function EditJournalPage({
   params,
@@ -93,10 +94,22 @@ export default async function EditJournalPage({
 
       {/* Allow writing only while journal is a draft */}
       {journal.status === "draft" ? (
-        <ContinueJournalEditor
-          journalId={id}
-          mode={journal.mode as "traditional" | "ai_assisted"}
-        />
+        <div className="space-y-6">
+          <ContinueJournalEditor
+            journalId={id}
+            mode={journal.mode as "traditional" | "ai_assisted"}
+          />
+
+          {journal.mode === "ai_assisted" && (
+            <AiJournalReview
+              journalId={id}
+              originalContent={(fragments ?? [])
+                .map((fragment) => fragment.original_text)
+                .filter(Boolean)
+                .join("\n\n")}
+            />
+          )}
+        </div>
       ) : (
         <section className="rounded-xl border p-6">
           <p className="text-muted-foreground">
