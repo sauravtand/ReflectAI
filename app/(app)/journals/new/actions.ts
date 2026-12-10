@@ -106,27 +106,6 @@ export async function updateJournalDraft(
   };
 }
 
-// export async function saveJournalDraft(input: {
-//   journalId: string | null;
-//   title: string;
-//   content: string;
-//   mode: "traditional" | "ai_assisted";
-// }): Promise<SaveJournalResult> {
-//   if (input.journalId) {
-//     return updateJournalDraft({
-//       journalId: input.journalId,
-//       title: input.title,
-//       content: input.content,
-//       mode: input.mode,
-//     });
-//   }
-
-//   return createJournalDraft({
-//     title: input.title,
-//     content: input.content,
-//     mode: input.mode,
-//   });
-// }
 
 export async function saveJournalDraft(input: {
   journalId: string | null;
@@ -273,92 +252,6 @@ export async function addFragmentToExistingJournal(input: {
     journalId: parsed.data.journalId,
   };
 }
-// export async function addFragmentToExistingJournal(input: {
-//   journalId: string;
-//   text: string;
-// }): Promise<SaveJournalResult> {
-//   const user = await requireUser();
-
-//   const schema = z.object({
-//     journalId: z.string().uuid(),
-//     text: z.string().trim().min(1).max(12000),
-//   });
-
-//   const parsed = schema.safeParse(input);
-
-//   if (!parsed.success) {
-//     return {
-//       success: false,
-//       error: "Please enter a valid journal fragment.",
-//     };
-//   }
-
-//   const supabase = await createClient();
-
-//   // Check that this journal belongs to the logged-in user
-//   const { data: journal, error: journalError } = await supabase
-//     .from("journal_entries")
-//     .select("id, status")
-//     .eq("id", parsed.data.journalId)
-//     .eq("user_id", user.id)
-//     .is("deleted_at", null)
-//     .single();
-
-//   if (journalError || !journal) {
-//     return {
-//       success: false,
-//       error: "Journal not found.",
-//     };
-//   }
-
-//   // Only allow adding fragments to draft journals
-//   if (journal.status !== "draft") {
-//     return {
-//       success: false,
-//       error: "You cannot add fragments to a finished journal.",
-//     };
-//   }
-
-//   // Find the latest fragment number
-//   const { data: latestFragment, error: latestError } = await supabase
-//     .from("journal_fragments")
-//     .select("sequence_no")
-//     .eq("journal_id", parsed.data.journalId)
-//     .eq("user_id", user.id)
-//     .order("sequence_no", { ascending: false })
-//     .limit(1)
-//     .maybeSingle();
-
-//   if (latestError) {
-//     return {
-//       success: false,
-//       error: "Unable to determine the next fragment number.",
-//     };
-//   }
-
-//   const nextSequenceNo = (latestFragment?.sequence_no ?? 0) + 1;
-
-//   // Save the new fragment
-//   const { error: fragmentError } = await supabase.rpc("add_journal_fragment", {
-//     p_journal_id: parsed.data.journalId,
-//     p_text: parsed.data.text,
-//     p_sequence_no: nextSequenceNo,
-//   });
-
-//   if (fragmentError) {
-//     console.error("Unable to add journal fragment:", fragmentError.message);
-
-//     return {
-//       success: false,
-//       error: "Unable to save fragment. Please try again.",
-//     };
-//   }
-
-//   return {
-//     success: true,
-//     journalId: parsed.data.journalId,
-//   };
-// }|
 
 export async function finishTraditionalJournal(input: {
   journalId: string;
@@ -423,6 +316,156 @@ export async function finishTraditionalJournal(input: {
     return {
       success: false,
       error: error?.message ?? "Unable to finish journal.",
+    };
+  }
+
+  return {
+    success: true,
+    journalId,
+  };
+}
+
+export async function finishAiAssistedJournal(input: {
+  journalId: string;
+}): Promise<SaveJournalResult> {
+  const { user } = await requireUser();
+
+  const schema = z.object({
+    journalId: z.string().uuid(),
+  });
+
+  const parsed = schema.safeParse(input);
+
+  if (!parsed.success) {
+    return {
+      success: false,
+      error: "Invalid journal ID.",
+    };
+  }
+
+  const supabase = await createClient();
+
+  // Verify journal ownership and status
+  const { data: journal, error: journalError } = await supabase
+    .from("journal_entries")
+    .select("id, mode, status")
+    .eq("id", parsed.data.journalId)
+    .eq("user_id", user.id)
+    .is("deleted_at", null)
+    .single();
+
+  if (journalError || !journal) {
+    return {
+      success: false,
+      error: "Journal not found.",
+    };
+  }
+
+  if (journal.mode !== "ai_assisted") {
+    return {
+      success: false,
+      error: "This action is only for AI-assisted journals.",
+    };
+  }
+
+  if (journal.status !== "draft") {
+    return {
+      success: false,
+      error: "This journal has already been completed.",
+    };
+  }
+
+  // Complete the AI-assisted journal
+  const { data: journalId, error } = await supabase.rpc("finish_ai_assisted_journal", {
+    p_journal_id: parsed.data.journalId,
+  });
+
+  if (error || !journalId) {
+    console.error(
+      "Unable to finish AI-assisted journal:",
+      error?.message ?? "No journal ID returned",
+    );
+
+    return {
+      success: false,
+      error: error?.message ?? "Unable to finish AI-assisted journal.",
+    };
+  }
+
+  return {
+    success: true,
+    journalId,
+  };
+}
+
+export async function finishTraditionalJournalEdited(input: {
+  journalId: string;
+  finalContent: string;
+}): Promise<SaveJournalResult> {
+  const { user } = await requireUser();
+
+  const schema = z.object({
+    journalId: z.string().uuid(),
+    finalContent: z.string().trim().min(1).max(12000),
+  });
+
+  const parsed = schema.safeParse(input);
+
+  if (!parsed.success) {
+    return {
+      success: false,
+      error: "Please write a final journal between 1 and 12,000 characters.",
+    };
+  }
+
+  const supabase = await createClient();
+
+  // Verify journal ownership
+  const { data: journal, error: journalError } = await supabase
+    .from("journal_entries")
+    .select("id, mode, status")
+    .eq("id", parsed.data.journalId)
+    .eq("user_id", user.id)
+    .is("deleted_at", null)
+    .single();
+
+  if (journalError || !journal) {
+    return {
+      success: false,
+      error: "Journal not found.",
+    };
+  }
+
+  // Only normal draft journals can use this action
+  if (journal.mode !== "traditional") {
+    return {
+      success: false,
+      error: "This action is only for normal journals.",
+    };
+  }
+
+  if (journal.status !== "draft") {
+    return {
+      success: false,
+      error: "This journal has already been completed.",
+    };
+  }
+
+  // Save the manually edited final journal
+  const { data: journalId, error } = await supabase.rpc("finish_traditional_journal_edited", {
+    p_journal_id: parsed.data.journalId,
+    p_final_content: parsed.data.finalContent,
+  });
+
+  if (error || !journalId) {
+    console.error(
+      "Unable to finish traditional journal:",
+      error?.message ?? "No journal ID returned",
+    );
+
+    return {
+      success: false,
+      error: error?.message ?? "Unable to finish your journal. Please try again.",
     };
   }
 

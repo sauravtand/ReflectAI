@@ -24,7 +24,12 @@ async function JournalEditor() {
     console.error("Unable to check AI availability:", error.message);
   }
 
-  return <NewJournalEditor aiEnabled={!error && canUseAi === true} />;
+  return (
+    <NewJournalEditor
+      key="new-journal"
+      aiEnabled={!error && canUseAi === true}
+    />
+  );
 }
 
 export default function NewJournalPage() {

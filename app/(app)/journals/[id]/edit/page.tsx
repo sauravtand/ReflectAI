@@ -2,8 +2,11 @@ import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 
 import { createClient } from "@/lib/supabase/server";
+
 import { ContinueJournalEditor } from "@/components/journals/continue-journal-editor";
+import { TraditionalFinalEditor } from "@/components/journals/traditional-final-editor";
 import { AiJournalReview } from "@/components/journals/ai-journal-review";
+import { FinishAiJournalButton } from "@/components/journals/finish-ai-journal-button";
 
 export default async function EditJournalPage({
   params,
@@ -38,11 +41,11 @@ export default async function EditJournalPage({
     notFound();
   }
 
-  // Load saved fragments
+  // Load saved original fragments
   const { data: fragments, error: fragmentsError } =
     await supabase
       .from("journal_fragments")
-      .select("sequence_no, original_text")
+      .select("id, sequence_no, original_text")
       .eq("journal_id", id)
       .eq("user_id", user.id)
       .order("sequence_no", { ascending: true });
@@ -50,6 +53,47 @@ export default async function EditJournalPage({
   if (fragmentsError) {
     throw new Error("Unable to load journal fragments.");
   }
+
+  // Load latest AI interaction when applicable
+  let latestAiInteraction: {
+    id: string;
+    decision: string;
+    generated_content: string;
+    final_accepted_content: string | null;
+  } | null = null;
+
+  if (journal.mode === "ai_assisted") {
+    const { data, error: aiError } = await supabase
+      .from("ai_interactions")
+      .select(
+        "id, decision, generated_content, final_accepted_content"
+      )
+      .eq("journal_id", id)
+      .eq("user_id", user.id)
+      .order("suggestion_position", {
+        ascending: false,
+      })
+      .limit(1)
+      .maybeSingle();
+
+    if (aiError) {
+      throw new Error("Unable to load AI interaction.");
+    }
+
+    latestAiInteraction = data;
+  }
+
+  const originalContent = (fragments ?? [])
+    .map((fragment) => fragment.original_text)
+    .filter(Boolean)
+    .join("\n\n");
+
+  const aiStarted = latestAiInteraction !== null;
+
+  const aiDecisionRecorded =
+    latestAiInteraction?.decision === "accepted" ||
+    latestAiInteraction?.decision === "edited_accepted" ||
+    latestAiInteraction?.decision === "rejected";
 
   return (
     <main className="mx-auto max-w-3xl space-y-6 p-6">
@@ -59,13 +103,16 @@ export default async function EditJournalPage({
         </h1>
 
         <p className="mt-2 text-sm text-muted-foreground">
-          Continue writing your journal
+          {journal.status === "completed"
+            ? "Completed journal"
+            : "Continue your journal"}
         </p>
       </div>
 
+      {/* Original fragments */}
       <section className="rounded-xl border p-6">
         <h2 className="mb-4 text-xl font-semibold">
-          Your Saved Fragments
+          Your Original Fragments
         </h2>
 
         {!fragments?.length ? (
@@ -76,14 +123,14 @@ export default async function EditJournalPage({
           <div className="space-y-4">
             {fragments.map((fragment) => (
               <div
-                key={fragment.sequence_no}
+                key={fragment.id}
                 className="rounded-lg border p-4"
               >
                 <p className="mb-2 text-sm font-medium text-muted-foreground">
                   Fragment {fragment.sequence_no}
                 </p>
 
-                <p className="whitespace-pre-wrap">
+                <p className="whitespace-pre-wrap leading-7">
                   {fragment.original_text}
                 </p>
               </div>
@@ -92,28 +139,97 @@ export default async function EditJournalPage({
         )}
       </section>
 
-      {/* Allow writing only while journal is a draft */}
       {journal.status === "draft" ? (
         <div className="space-y-6">
-          <ContinueJournalEditor
-            journalId={id}
-            mode={journal.mode as "traditional" | "ai_assisted"}
-          />
+          {/* Normal journal workflow */}
+          {journal.mode === "traditional" && (
+            <div className="space-y-6">
+              <ContinueJournalEditor
+                journalId={id}
+                mode="traditional"
+              />
 
-          {journal.mode === "ai_assisted" && (
-            <AiJournalReview
-              journalId={id}
-              originalContent={(fragments ?? [])
-                .map((fragment) => fragment.original_text)
-                .filter(Boolean)
-                .join("\n\n")}
-            />
+              <TraditionalFinalEditor
+                key={originalContent}
+                journalId={id}
+                originalContent={originalContent}
+              />
+            </div>
           )}
+
+          {/* AI journal before generating a suggestion */}
+          {journal.mode === "ai_assisted" && !aiStarted && (
+            <>
+              <ContinueJournalEditor
+                journalId={id}
+                mode="ai_assisted"
+              />
+
+              <AiJournalReview
+                journalId={id}
+                originalContent={originalContent}
+              />
+            </>
+          )}
+
+          {/* AI suggestion awaiting decision */}
+          {journal.mode === "ai_assisted" &&
+            aiStarted &&
+            !aiDecisionRecorded && (
+              <section className="space-y-4 rounded-xl border p-6">
+                <h2 className="text-xl font-semibold">
+                  AI Suggestion Pending
+                </h2>
+
+                <p className="text-sm text-muted-foreground">
+                  Your AI suggestion has been saved.
+                  Your original fragments remain unchanged.
+                </p>
+
+                <div className="whitespace-pre-wrap rounded-xl border p-4 leading-7">
+                  {latestAiInteraction?.generated_content}
+                </div>
+
+                <p className="text-sm text-muted-foreground">
+                  The pending suggestion must be reviewed
+                  before completing the journal.
+                </p>
+              </section>
+            )}
+
+          {/* AI decision already recorded */}
+          {journal.mode === "ai_assisted" &&
+            aiDecisionRecorded && (
+              <section className="space-y-5 rounded-xl border p-6">
+                <h2 className="text-xl font-semibold">
+                  Your Journal Is Ready
+                </h2>
+
+                <p className="text-sm text-muted-foreground">
+                  Your AI decision has been saved.
+                  You can now finish your journal.
+                </p>
+
+                <div className="rounded-xl border p-4">
+                  <h3 className="mb-3 font-semibold">
+                    Final Journal
+                  </h3>
+
+                  <p className="whitespace-pre-wrap leading-7">
+                    {latestAiInteraction?.decision === "rejected"
+                      ? originalContent
+                      : latestAiInteraction?.final_accepted_content}
+                  </p>
+                </div>
+
+                <FinishAiJournalButton journalId={id} />
+              </section>
+            )}
         </div>
       ) : (
         <section className="rounded-xl border p-6">
           <p className="text-muted-foreground">
-            This journal has been finished.
+              This journal has been completed.
             You cannot add more fragments.
           </p>
         </section>
