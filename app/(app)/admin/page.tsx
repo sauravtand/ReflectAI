@@ -22,6 +22,20 @@ export default async function AdminPage() {
 
   const enabled = settings.ai_assistance_enabled;
 
+  // Retrieve registered users for the administrator
+  const { data: users, error: usersError } =
+    await supabase.rpc("admin_get_user_profiles");
+
+  if (usersError) {
+    console.error(
+      "Unable to load user profiles:",
+      usersError.message
+    );
+
+    throw new Error("Unable to load user profiles.");
+  }
+
+
   return (
     <div className="space-y-8">
       <header>
@@ -111,6 +125,87 @@ export default async function AdminPage() {
           Signed in as {profile.display_name ?? "Administrator"}.
         </p>
       </section>
+      <section className="rounded-2xl border border-border bg-card p-6 shadow-sm">
+        <div className="mb-6">
+          <h2 className="text-2xl font-semibold">
+            Registered Users
+          </h2>
+
+          <p className="mt-2 text-sm text-muted-foreground">
+            View registered ReflectAI users and their account status.
+          </p>
+        </div>
+
+        {!users || users.length === 0 ? (
+          <p className="text-muted-foreground">
+            No registered users found.
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="border-b border-border">
+                  <th className="px-4 py-3 font-semibold">
+                    Display Name
+                  </th>
+
+                  <th className="px-4 py-3 font-semibold">
+                    Email
+                  </th>
+
+                  <th className="px-4 py-3 font-semibold">
+                    Role
+                  </th>
+
+                  <th className="px-4 py-3 font-semibold">
+                    Status
+                  </th>
+                </tr>
+              </thead>
+
+              <tbody>
+                {users.map((user: {
+                  id: string;
+                  display_name: string | null;
+                  email: string;
+                  role: string;
+                  is_active: boolean;
+                }) => (
+                  <tr
+                    key={user.id}
+                    className="border-b border-border last:border-0"
+                  >
+                    <td className="px-4 py-4 font-medium">
+                      {user.display_name || "Unnamed User"}
+                    </td>
+
+                    <td className="px-4 py-4 text-muted-foreground">
+                      {user.email}
+                    </td>
+
+                    <td className="px-4 py-4 capitalize">
+                      {user.role}
+                    </td>
+
+                    <td className="px-4 py-4">
+                      <span
+                        className={
+                          user.is_active
+                            ? "rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-800"
+                            : "rounded-full bg-red-100 px-3 py-1 text-xs font-semibold text-red-800"
+                        }
+                      >
+                        {user.is_active ? "Active" : "Inactive"}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
     </div>
+
   );
 }

@@ -1,1 +1,77 @@
-import {Card,PageHeader} from "@/components/ui/stage2";export default function Page(){return <><PageHeader eyebrow="Your account" title="Settings" description="Manage presentation and reminder preferences. Controls are UI-only in Stage 2."/><div className="grid gap-5 lg:grid-cols-2"><Card><h2 className="font-serif text-2xl font-semibold">Profile</h2><label className="mt-5 block text-sm font-medium">Display name<input defaultValue="Saurav" className="mt-2 w-full rounded-xl border bg-background px-4 py-3"/></label><label className="mt-4 block text-sm font-medium">Email<input defaultValue="saurav@example.com" disabled className="mt-2 w-full rounded-xl border bg-muted px-4 py-3"/></label></Card><Card><h2 className="font-serif text-2xl font-semibold">Journaling preferences</h2>{['Daily reminder','Weekly writing summary','Reduced motion'].map((x,i)=><label key={x} className="mt-5 flex items-center justify-between"><span>{x}</span><input type="checkbox" defaultChecked={i===0} className="size-5 accent-[var(--primary)]"/></label>)}</Card><Card className="lg:col-span-2"><h2 className="font-serif text-2xl font-semibold">Privacy</h2><p className="mt-2 text-muted-foreground">Your research consent and data controls will be connected to the backend in a later stage.</p><button className="mt-5 rounded-full border border-red-300 px-5 py-3 text-red-700">Delete account</button></Card></div></>}
+import { connection } from "next/server";
+import { redirect } from "next/navigation";
+
+import { createClient } from "@/lib/supabase/server";
+import { SettingsForm } from "@/components/settings/settings-form";
+import { PageHeader } from "@/components/ui/stage2";
+
+export default async function SettingsPage() {
+  await connection();
+
+  const supabase = await createClient();
+
+  // Get the authenticated user
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+
+  if (authError || !user) {
+    redirect("/login");
+  }
+
+  // Load the user's profile
+  const { data: profile, error: profileError } =
+    await supabase
+      .from("profiles")
+      .select("display_name, role")
+      .eq("id", user.id)
+      .single();
+
+  if (profileError || !profile) {
+    throw new Error("Unable to load your profile.");
+  }
+
+  // Load saved reminder preferences
+  const { data: settings, error: settingsError } =
+    await supabase
+      .from("user_settings")
+      .select(
+        "daily_reminder_enabled, reminder_time, timezone"
+      )
+      .eq("user_id", user.id)
+      .maybeSingle();
+
+  if (settingsError) {
+    throw new Error("Unable to load reminder settings.");
+  }
+
+  // Default values if settings have not been created
+  const reminderEnabled =
+    settings?.daily_reminder_enabled ?? true;
+
+  const reminderTime =
+    settings?.reminder_time?.slice(0, 5) ?? "19:00";
+
+  const timezone =
+    settings?.timezone ?? "Europe/Copenhagen";
+
+  return (
+    <>
+      <PageHeader
+        eyebrow="Your account"
+        title="Settings"
+        description="Manage your profile and daily journal reminder preferences."
+      />
+
+      <SettingsForm
+        displayName={profile.display_name ?? ""}
+        email={user.email ?? ""}
+        role={profile.role}
+        reminderEnabled={reminderEnabled}
+        reminderTime={reminderTime}
+        timezone={timezone}
+      />
+    </>
+  );
+}

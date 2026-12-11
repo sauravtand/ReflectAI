@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 
 import { finishAiAssistedJournal } from "@/app/(app)/journals/new/actions";
+import { FinishJournalModal } from "@/components/ui/finish-journal-modal";
 
 type Props = {
   journalId: string;
@@ -14,13 +15,9 @@ export function FinishAiJournalButton({ journalId }: Props) {
 
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState("");
+  const [showFinishModal, setShowFinishModal] = useState(false);
 
   function handleFinish() {
-    const confirmed = window.confirm(
-      "Are you sure you want to finish this journal? You will not be able to add more fragments afterward."
-    );
-
-    if (!confirmed) return;
 
     setError("");
 
@@ -59,13 +56,19 @@ export function FinishAiJournalButton({ journalId }: Props) {
       <div className="flex justify-end">
         <button
           type="button"
-          onClick={handleFinish}
+          onClick={() => setShowFinishModal(true)}
           disabled={isPending}
           className="rounded-full bg-green-800 px-8 py-3 font-semibold text-white transition hover:bg-green-900 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {isPending ? "Finishing..." : "Finish AI Journal"}
         </button>
       </div>
+      <FinishJournalModal
+        open={showFinishModal}
+        isPending={isPending}
+        onClose={() => setShowFinishModal(false)}
+        onConfirm={handleFinish}
+      />
     </div>
   );
 }

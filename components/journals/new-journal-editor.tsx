@@ -8,6 +8,7 @@ import {
   saveJournalDraft,
   finishAiAssistedJournal,
 } from "@/app/(app)/journals/new/actions";
+import { FinishJournalModal } from "@/components/ui/finish-journal-modal";
 
 import { AiJournalAssistant } from "@/components/journals/ai-journal-assistant";
 import { TraditionalFinalEditor } from "@/components/journals/traditional-final-editor";
@@ -39,6 +40,7 @@ export function NewJournalEditor({
   ]);
 
   const [journalId, setJournalId] = useState<string | null>(null);
+  const [showFinishModal, setShowFinishModal] = useState(false);
 
   const [journalMode, setJournalMode] =
     useState<JournalMode>("traditional");
@@ -237,11 +239,6 @@ export function NewJournalEditor({
       return;
     }
 
-    const confirmed = window.confirm(
-      "Finish this AI-assisted journal? You will not be able to add more fragments afterward."
-    );
-
-    if (!confirmed) return;
 
     clearMessages();
 
@@ -408,7 +405,7 @@ export function NewJournalEditor({
           {journalMode === "ai_assisted" && (
             <button
               type="button"
-              onClick={handleFinishAiEntry}
+              onClick={() => setShowFinishModal(true)}
               disabled={
                 isSaving ||
                 !journalId ||
@@ -473,6 +470,12 @@ export function NewJournalEditor({
             </button>
           </Card>
         ))}
+      <FinishJournalModal
+        open={showFinishModal}
+        isPending={isSaving}
+        onClose={() => setShowFinishModal(false)}
+        onConfirm={handleFinishAiEntry}
+      />
     </>
   );
 }
