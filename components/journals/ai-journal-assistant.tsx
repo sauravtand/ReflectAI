@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 
 import { decideAiSuggestion } from "@/app/(app)/journals/new/ai-actions";
 
@@ -8,6 +8,7 @@ type AiJournalAssistantProps = {
   journalId: string;
   title: string;
   content: string;
+  autoGenerate?: boolean;
   onFinalContent: (content: string) => void;
 };
 
@@ -24,6 +25,7 @@ export function AiJournalAssistant({
   journalId,
   title,
   content,
+  autoGenerate = false,
   onFinalContent,
 }: AiJournalAssistantProps) {
   const [assistance, setAssistance] = useState("");
@@ -41,6 +43,21 @@ export function AiJournalAssistant({
     useState<DecisionMode>("view");
   const [isGenerating, setIsGenerating] = useState(false);
   const [isDeciding, startDecision] = useTransition();
+
+  const generationStarted = useRef(false);
+
+  useEffect(() => {
+    if (!autoGenerate || generationStarted.current) {
+      return;
+    }
+
+    generationStarted.current = true;
+
+    void requestAssistance(null);
+
+    // Generate once when the assistant opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoGenerate, journalId]);
 
   function clearPendingSuggestion() {
     setInteractionId(null);
@@ -256,7 +273,8 @@ export function AiJournalAssistant({
         remain stored separately for research.
       </p>
 
-      {!hasPendingSuggestion &&
+      {!autoGenerate &&
+        !hasPendingSuggestion &&
         !rejectedInteractionId &&
         !hasFinalDecision && (
           <button

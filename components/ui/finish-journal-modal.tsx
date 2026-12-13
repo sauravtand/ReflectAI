@@ -7,6 +7,7 @@ type FinishJournalModalProps = {
   isPending: boolean;
   onClose: () => void;
   onConfirm: () => void;
+  mode?: "traditional" | "ai_assisted";
 };
 
 export function FinishJournalModal({
@@ -14,6 +15,7 @@ export function FinishJournalModal({
   isPending,
   onClose,
   onConfirm,
+  mode = "traditional",
 }: FinishJournalModalProps) {
   const cancelButtonRef = useRef<HTMLButtonElement>(null);
 
@@ -99,9 +101,9 @@ export function FinishJournalModal({
           id="finish-journal-description"
           className="mt-3 text-center text-sm leading-7 text-muted-foreground"
         >
-          Your writing will be saved as a completed journal.
-          You can return to read it anytime, but you wont
-          be able to add more fragments afterward.
+          {mode === "ai_assisted"
+            ? "Your AI decision has been saved. Finishing will complete this journal using your selected final reflection. Your original fragments and AI research records will remain preserved."
+            : "Your writing will be saved as a completed journal. You can return to read it anytime, but you won't be able to add more fragments afterward."}
         </p>
 
         <div className="mt-7 flex flex-col-reverse gap-3 sm:flex-row">
@@ -112,7 +114,7 @@ export function FinishJournalModal({
             disabled={isPending}
             className="flex-1 rounded-full border border-border px-5 py-3 font-semibold transition hover:bg-muted disabled:opacity-50"
           >
-            Keep Writing
+            {mode === "ai_assisted" ? "Review Journal" : "Keep Writing"}
           </button>
 
           <button

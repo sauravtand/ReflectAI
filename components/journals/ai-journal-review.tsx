@@ -7,35 +7,46 @@ import {
   decideAiSuggestion,
 } from "@/app/(app)/journals/new/ai-actions";
 
-type Props = {
-  journalId: string;
-  originalContent: string;
-};
-
 type AiResponse = {
   assistance: string;
   interactionId: string;
   model: string;
 };
 
+type Props = {
+  journalId: string;
+  originalContent: string;
+  initialSuggestion?: AiResponse | null;
+  lastRejectedInteractionId?: string | null;
+};
+
 export function AiJournalReview({
   journalId,
   originalContent,
+  initialSuggestion = null,
+  lastRejectedInteractionId = null,
 }: Props) {
   const router = useRouter();
 
   const [suggestion, setSuggestion] =
-    useState<AiResponse | null>(null);
+    useState<AiResponse | null>(initialSuggestion);
 
-  const [editedContent, setEditedContent] = useState("");
+  const [editedContent, setEditedContent] = useState(
+    initialSuggestion?.assistance ?? ""
+  );
+
   const [isEditing, setIsEditing] = useState(false);
+
+  const [rejectedId, setRejectedId] = useState<string | null>(
+    lastRejectedInteractionId
+  );
 
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
   const [isPending, startTransition] = useTransition();
 
-  async function generateSuggestion(
+  function generateSuggestion(
     regenerationOf: string | null = null
   ) {
     setError("");
@@ -66,13 +77,16 @@ export function AiJournalReview({
         setSuggestion(result);
         setEditedContent(result.assistance);
         setIsEditing(false);
+        setRejectedId(null);
+
+        router.refresh();
       } catch {
         setError("Unable to connect to AI assistance.");
       }
     });
   }
 
-  async function handleDecision(
+  function handleDecision(
     decision: "accepted" | "edited_accepted" | "rejected"
   ) {
     if (!suggestion) return;
@@ -87,7 +101,7 @@ export function AiJournalReview({
             ? {
               interactionId: suggestion.interactionId,
               decision: "edited_accepted",
-              editedContent,
+              editedContent: editedContent.trim(),
             }
             : {
               interactionId: suggestion.interactionId,
@@ -101,6 +115,7 @@ export function AiJournalReview({
         }
 
         if (decision === "rejected") {
+          setRejectedId(suggestion.interactionId);
           setMessage(
             "AI suggestion rejected. Your original writing is preserved."
           );
@@ -112,9 +127,72 @@ export function AiJournalReview({
 
         setSuggestion(null);
         setIsEditing(false);
+
         router.refresh();
       } catch {
         setError("Unable to save your decision.");
+      }
+    });
+  }
+
+  function handleRegenerate() {
+    if (!suggestion) return;
+
+    const previousId = suggestion.interactionId;
+
+    setError("");
+    setMessage("");
+
+    startTransition(async () => {
+      try {
+        // First record rejection of the previous suggestion.
+        const decisionResult = await decideAiSuggestion({
+          interactionId: previousId,
+          decision: "rejected",
+        });
+
+        if (!decisionResult.success) {
+          setError(decisionResult.error);
+          return;
+        }
+
+        setRejectedId(previousId);
+        setSuggestion(null);
+        setIsEditing(false);
+
+        // Request a new suggestion linked to the rejected one.
+        const response = await fetch("/api/ai/journal", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            journalId,
+            regenerationOf: previousId,
+          }),
+        });
+
+        const result = await response.json();
+
+        if (!response.ok) {
+          setError(
+            result.error ||
+            "Unable to regenerate. You can try again."
+          );
+
+          router.refresh();
+          return;
+        }
+
+        setSuggestion(result);
+        setEditedContent(result.assistance);
+        setRejectedId(null);
+
+        router.refresh();
+      } catch {
+        setError(
+          "Unable to regenerate the suggestion. Please try again."
+        );
       }
     });
   }
@@ -145,13 +223,15 @@ export function AiJournalReview({
       {!suggestion && (
         <button
           type="button"
-          onClick={() => generateSuggestion()}
+          onClick={() => generateSuggestion(rejectedId)}
           disabled={isPending}
           className="rounded-full bg-green-800 px-6 py-3 font-semibold text-white disabled:opacity-50"
         >
           {isPending
             ? "Generating..."
-            : "Generate AI Journal"}
+            : rejectedId
+              ? "Generate Another Suggestion"
+              : "Generate AI Journal"}
         </button>
       )}
 
@@ -169,6 +249,7 @@ export function AiJournalReview({
               }
               rows={10}
               maxLength={12000}
+              disabled={isPending}
               className="w-full rounded-xl border bg-background p-4 leading-7"
             />
           ) : (
@@ -199,7 +280,9 @@ export function AiJournalReview({
             ) : (
               <button
                 type="button"
-                disabled={isPending || !editedContent.trim()}
+                  disabled={
+                    isPending || !editedContent.trim()
+                  }
                 onClick={() =>
                   handleDecision("edited_accepted")
                 }
@@ -221,21 +304,7 @@ export function AiJournalReview({
             <button
               type="button"
               disabled={isPending}
-              onClick={async () => {
-                const previousId = suggestion.interactionId;
-
-                const result = await decideAiSuggestion({
-                  interactionId: previousId,
-                  decision: "rejected",
-                });
-
-                if (!result.success) {
-                  setError(result.error);
-                  return;
-                }
-
-                await generateSuggestion(previousId);
-              }}
+              onClick={handleRegenerate}
               className="rounded-full border px-5 py-2 disabled:opacity-50"
             >
               Regenerate

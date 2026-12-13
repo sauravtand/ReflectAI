@@ -474,3 +474,68 @@ export async function finishTraditionalJournalEdited(input: {
     journalId,
   };
 }
+
+
+
+export async function getTraditionalJournalFragments(input: {
+  journalId: string;
+}): Promise<{ success: true; content: string } | { success: false; error: string }> {
+  const { user } = await requireUser();
+
+  const schema = z.object({
+    journalId: z.string().uuid(),
+  });
+
+  const parsed = schema.safeParse(input);
+
+  if (!parsed.success) {
+    return { success: false, error: "Invalid journal ID." };
+  }
+
+  const supabase = await createClient();
+
+  const { data: journal, error: journalError } = await supabase
+    .from("journal_entries")
+    .select("id, mode, status")
+    .eq("id", parsed.data.journalId)
+    .eq("user_id", user.id)
+    .is("deleted_at", null)
+    .single();
+
+  if (journalError || !journal) {
+    return { success: false, error: "Journal not found." };
+  }
+
+  if (journal.mode !== "traditional" || journal.status !== "draft") {
+    return {
+      success: false,
+      error: "This journal is not an editable traditional draft.",
+    };
+  }
+
+  const { data: fragments, error } = await supabase
+    .from("journal_fragments")
+    .select("original_text, sequence_no")
+    .eq("journal_id", parsed.data.journalId)
+    .eq("user_id", user.id)
+    .order("sequence_no", { ascending: true });
+
+  if (error) {
+    console.error("Unable to retrieve fragments:", error.message);
+
+    return {
+      success: false,
+      error: "Unable to load your journal fragments.",
+    };
+  }
+
+  const content = (fragments ?? [])
+    .map((fragment) => fragment.original_text?.trim())
+    .filter((text): text is string => Boolean(text))
+    .join("\n\n");
+
+  return {
+    success: true,
+    content,
+  };
+}

@@ -3,8 +3,10 @@ import { connection } from "next/server";
 
 import { createClient } from "@/lib/supabase/server";
 
+import { TraditionalJournalWorkflow } from "@/components/journals/traditional-journal-workflow";
+
 import { ContinueJournalEditor } from "@/components/journals/continue-journal-editor";
-import { TraditionalFinalEditor } from "@/components/journals/traditional-final-editor";
+
 import { AiJournalReview } from "@/components/journals/ai-journal-review";
 import { FinishAiJournalButton } from "@/components/journals/finish-ai-journal-button";
 
@@ -143,20 +145,19 @@ export default async function EditJournalPage({
         <div className="space-y-6">
           {/* Normal journal workflow */}
           {journal.mode === "traditional" && (
-            <div className="space-y-6">
-              <ContinueJournalEditor
-                journalId={id}
-                mode="traditional"
-              />
-
-              <TraditionalFinalEditor
-                key={originalContent}
-                journalId={id}
-                originalContent={originalContent}
-              />
-            </div>
+            <TraditionalJournalWorkflow
+              journalId={id}
+              originalContent={originalContent}
+              nextSequenceNo={
+                Math.max(
+                  0,
+                  ...(fragments ?? []).map(
+                    (fragment) => fragment.sequence_no
+                  )
+                ) + 1
+              }
+            />
           )}
-
           {/* AI journal before generating a suggestion */}
           {journal.mode === "ai_assisted" && !aiStarted && (
             <>
@@ -195,7 +196,7 @@ export default async function EditJournalPage({
                   before completing the journal.
                 </p>
               </section>
-            )}
+            )} 
 
           {/* AI decision already recorded */}
           {journal.mode === "ai_assisted" &&
@@ -224,6 +225,22 @@ export default async function EditJournalPage({
 
                 <FinishAiJournalButton journalId={id} />
               </section>
+            )}
+
+          {/* Restore an existing pending AI suggestion */}
+          {journal.mode === "ai_assisted" &&
+            aiStarted &&
+            !aiDecisionRecorded &&
+            latestAiInteraction?.decision === "pending" && (
+              <AiJournalReview
+                journalId={id}
+                originalContent={originalContent}
+                initialSuggestion={{
+                  interactionId: latestAiInteraction.id,
+                  assistance: latestAiInteraction.generated_content,
+                  model: "saved",
+                }}
+              />
             )}
         </div>
       ) : (

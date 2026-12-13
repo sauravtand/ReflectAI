@@ -10,6 +10,8 @@ import {
 } from "@/app/(app)/journals/new/actions";
 import { FinishJournalModal } from "@/components/ui/finish-journal-modal";
 
+import { StartAiModal } from "@/components/journals/start-ai-modal";
+
 import { AiJournalAssistant } from "@/components/journals/ai-journal-assistant";
 import { TraditionalFinalEditor } from "@/components/journals/traditional-final-editor";
 import { Badge, Card } from "@/components/ui/stage2";
@@ -32,6 +34,8 @@ export function NewJournalEditor({
 
   const [title, setTitle] = useState("");
 
+
+
   const [fragments, setFragments] = useState<Fragment[]>([
     {
       id: crypto.randomUUID(),
@@ -41,6 +45,10 @@ export function NewJournalEditor({
 
   const [journalId, setJournalId] = useState<string | null>(null);
   const [showFinishModal, setShowFinishModal] = useState(false);
+
+  const [showAiModal, setShowAiModal] = useState(false);
+
+  const [autoGenerateAi, setAutoGenerateAi] = useState(false);
 
   const [journalMode, setJournalMode] =
     useState<JournalMode>("traditional");
@@ -205,6 +213,8 @@ export function NewJournalEditor({
 
         setJournalId(result.journalId);
         setJournalMode("ai_assisted");
+        setAutoGenerateAi(true);
+        setShowAiModal(false);
         setSavedOriginalContent(combinedContent);
         setHasUnsavedChanges(false);
 
@@ -420,7 +430,7 @@ export function NewJournalEditor({
       </Card>
 
       {/* Normal journaling: manual final writing */}
-      {showTraditionalFinalEditor && journalId && (
+      {!aiEnabled && showTraditionalFinalEditor && journalId && (
         <div className="mx-auto mt-6 max-w-3xl">
           <TraditionalFinalEditor
             key={`${journalId}-${savedRevision}`}
@@ -434,12 +444,13 @@ export function NewJournalEditor({
       {aiEnabled &&
         (journalMode === "ai_assisted" && journalId ? (
           <div className="mx-auto mt-6 max-w-3xl">
-            <AiJournalAssistant
-              journalId={journalId}
-              title={title}
-              content={combinedContent}
-              onFinalContent={handleFinalContent}
-            />
+          <AiJournalAssistant
+            journalId={journalId}
+            title={title}
+            content={combinedContent}
+            autoGenerate={autoGenerateAi}
+            onFinalContent={handleFinalContent}
+          />
           </div>
         ) : (
           <Card className="mx-auto mt-6 max-w-3xl border-amber-300 bg-amber-50">
@@ -460,7 +471,18 @@ export function NewJournalEditor({
 
             <button
               type="button"
-              onClick={handleStartAiAssistance}
+              onClick={() => {
+                clearMessages();
+
+                if (combinedContent.trim().length < 10) {
+                  setSaveError(
+                    "Write at least 10 characters before starting AI assistance."
+                  );
+                  return;
+                }
+
+                setShowAiModal(true);
+              }}
               disabled={isSaving}
               className="mt-5 rounded-full bg-amber-900 px-5 py-3 font-semibold text-white transition hover:bg-amber-950 disabled:cursor-not-allowed disabled:opacity-50"
             >
@@ -475,6 +497,13 @@ export function NewJournalEditor({
         isPending={isSaving}
         onClose={() => setShowFinishModal(false)}
         onConfirm={handleFinishAiEntry}
+        mode="ai_assisted"
+      />
+      <StartAiModal
+        open={showAiModal}
+        isGenerating={isSaving}
+        onClose={() => setShowAiModal(false)}
+        onGenerate={handleStartAiAssistance}
       />
     </>
   );

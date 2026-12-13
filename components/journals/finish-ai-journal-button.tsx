@@ -68,6 +68,7 @@ export function FinishAiJournalButton({ journalId }: Props) {
         isPending={isPending}
         onClose={() => setShowFinishModal(false)}
         onConfirm={handleFinish}
+        mode="ai_assisted"
       />
     </div>
   );

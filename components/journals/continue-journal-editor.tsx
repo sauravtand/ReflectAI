@@ -3,19 +3,19 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 
-import {
-  addFragmentToExistingJournal,
-  finishTraditionalJournal,
-} from "@/app/(app)/journals/new/actions";
+import { addFragmentToExistingJournal } from "@/app/(app)/journals/new/actions";
 
 type Props = {
   journalId: string;
   mode: "traditional" | "ai_assisted";
+  nextSequenceNo?: number;
+  onStartFinalJournal?: () => void;
 };
 
 export function ContinueJournalEditor({
   journalId,
-  mode,
+  nextSequenceNo = 1,
+  onStartFinalJournal,
 }: Props) {
   const router = useRouter();
 
@@ -23,11 +23,46 @@ export function ContinueJournalEditor({
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
+  const [fragmentNumber, setFragmentNumber] =
+    useState(nextSequenceNo);
+
   const [isPending, startTransition] = useTransition();
 
-  function handleSave() {
+  async function saveCurrentFragment(): Promise<boolean> {
+    const content = text.trim();
+
+    if (!content) {
+      return true;
+    }
+
+    try {
+      const result = await addFragmentToExistingJournal({
+        journalId,
+        text: content,
+      });
+
+      if (!result.success) {
+        setError(result.error);
+        return false;
+      }
+
+      setText("");
+      setFragmentNumber((previous) => previous + 1);
+
+      router.refresh();
+
+      return true;
+    } catch {
+      setError("Unable to save your fragment. Please try again.");
+      return false;
+    }
+  }
+
+  function handleAddFragment() {
+    if (isPending) return;
+
     if (!text.trim()) {
-      setError("Please write something before saving.");
+      setError("Write something before adding another fragment.");
       return;
     }
 
@@ -35,106 +70,88 @@ export function ContinueJournalEditor({
     setSuccess("");
 
     startTransition(async () => {
-      try {
-        const result = await addFragmentToExistingJournal({
-          journalId,
-          text: text.trim(),
-        });
+      const saved = await saveCurrentFragment();
 
-        if (!result.success) {
-          setError(result.error);
-          return;
-        }
-
-        setText("");
-        setSuccess("Fragment saved successfully!");
-        router.refresh();
-      } catch {
-        setError("Unable to save your fragment.");
+      if (saved) {
+        setSuccess("Fragment saved automatically!");
       }
     });
   }
 
-  function handleFinish() {
-    if (mode === "ai_assisted") {
-      setError(
-        "AI-assisted journal completion will be added next."
-      );
-      return;
-    }
-
-    if (text.trim()) {
-      setError(
-        "You have unsaved writing. Please click Save Draft before finishing."
-      );
-      return;
-    }
-
-    const confirmed = window.confirm(
-      "Are you sure you want to finish this journal? You will not be able to add more fragments."
-    );
-
-    if (!confirmed) return;
+  function handleFinalJournal() {
+    if (isPending) return;
 
     setError("");
     setSuccess("");
 
     startTransition(async () => {
-      try {
-        const result = await finishTraditionalJournal({
-          journalId,
-        });
+      const saved = await saveCurrentFragment();
 
-        if (!result.success) {
-          setError(result.error);
-          return;
-        }
+      if (!saved) return;
 
-        router.push(`/journals/${result.journalId}`);
-        router.refresh();
-      } catch {
-        setError("Unable to finish your journal.");
+      if (onStartFinalJournal) {
+        onStartFinalJournal();
+      } else {
+        document
+          .getElementById("traditional-final-journal")
+          ?.scrollIntoView({
+            behavior: "smooth",
+            block: "start",
+          });
       }
     });
   }
 
   return (
-    <section className="rounded-xl border p-6">
-      <h2 className="mb-2 text-xl font-semibold">
+    <section className="rounded-xl border border-border p-6">
+      <h2 className="text-xl font-semibold">
         Continue Writing
       </h2>
 
-      <p className="mb-4 text-sm text-muted-foreground">
-        Add another part of your day to this journal.
-        Your previous fragments will remain saved.
+      <p className="mt-2 text-sm text-muted-foreground">
+        Continue adding fragments to your journal.
+        Each fragment is saved automatically when you
+        click Add Fragment.
       </p>
 
-      <textarea
-        value={text}
-        onChange={(event) => {
-          setText(event.target.value);
-          setError("");
-          setSuccess("");
-        }}
-        placeholder="What happened next?"
-        rows={7}
-        maxLength={12000}
-        disabled={isPending}
-        className="w-full resize-y rounded-xl border border-border bg-background p-4 leading-7 outline-none focus:ring-2 focus:ring-green-700"
-      />
+      <div className="mt-6 rounded-xl border border-input p-4">
+        <p className="mb-3 text-sm font-medium text-muted-foreground">
+          Fragment {fragmentNumber}
+        </p>
 
-      <div className="mt-2 text-right text-sm text-muted-foreground">
-        {text.length} / 12000 characters
+        <textarea
+          value={text}
+          onChange={(event) => {
+            setText(event.target.value);
+            setError("");
+            setSuccess("");
+          }}
+          placeholder="Write a thought, event, feeling, or observation..."
+          rows={6}
+          maxLength={12000}
+          disabled={isPending}
+          className="min-h-32 w-full resize-y rounded-lg border border-input bg-background p-4 leading-7 outline-none focus:ring-2 focus:ring-primary disabled:opacity-50"
+        />
+
+        <p className="mt-2 text-right text-xs text-muted-foreground">
+          {text.length} / 12000 characters
+        </p>
       </div>
 
       {error && (
-        <p role="alert" className="mt-3 text-sm text-red-600">
+        <p
+          role="alert"
+          className="mt-4 rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-800"
+        >
           {error}
         </p>
       )}
 
       {success && (
-        <p role="status" className="mt-3 text-sm text-green-700">
+        <p
+          role="status"
+          className="mt-4 text-sm text-green-700"
+        >
           {success}
         </p>
       )}
@@ -142,20 +159,20 @@ export function ContinueJournalEditor({
       <div className="mt-6 flex flex-wrap justify-end gap-3">
         <button
           type="button"
-          onClick={handleSave}
+          onClick={handleAddFragment}
           disabled={isPending || !text.trim()}
-          className="rounded-full border border-green-800 px-6 py-3 font-semibold text-green-800 transition hover:bg-green-50 disabled:opacity-50"
+          className="rounded-full border border-border px-5 py-3 font-semibold transition hover:bg-muted disabled:opacity-50"
         >
-          {isPending ? "Saving..." : "Save Draft"}
+          {isPending ? "Saving..." : "+ Add Fragment"}
         </button>
 
         <button
           type="button"
-          onClick={handleFinish}
+          onClick={handleFinalJournal}
           disabled={isPending}
           className="rounded-full bg-green-800 px-6 py-3 font-semibold text-white transition hover:bg-green-900 disabled:opacity-50"
         >
-          {isPending ? "Processing..." : "Finish Journal"}
+          Write Final Journal
         </button>
       </div>
     </section>
