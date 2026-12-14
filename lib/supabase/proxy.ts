@@ -15,24 +15,36 @@ export async function updateSession(request: NextRequest) {
           return request.cookies.getAll();
         },
 
-        setAll(cookiesToSet) {
+        setAll(cookiesToSet, headers) {
+          // Update cookies on the incoming request.
           cookiesToSet.forEach(({ name, value }) => {
             request.cookies.set(name, value);
           });
 
+          // Recreate the response with updated request cookies.
           response = NextResponse.next({
             request,
           });
 
+          // Set refreshed cookies on the outgoing response.
           cookiesToSet.forEach(({ name, value, options }) => {
             response.cookies.set(name, value, options);
           });
+
+          // Preserve additional authentication headers.
+          if (headers) {
+            Object.entries(headers).forEach(([key, value]) => {
+              response.headers.set(key, value);
+            });
+          }
         },
       },
     },
   );
 
-  // Do not remove this call. It validates and refreshes the session.
+  // Validate the session and refresh tokens when needed.
+  // Do not use getSession() as the sole server-side
+  // authentication check.
   await supabase.auth.getUser();
 
   return response;
