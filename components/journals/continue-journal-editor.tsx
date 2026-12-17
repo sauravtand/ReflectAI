@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 
 import { addFragmentToExistingJournal } from "@/app/(app)/journals/new/actions";
+import { MediaFragmentEditor } from "@/components/journals/media-fragment-editor";
 
 type Props = {
   journalId: string;
@@ -22,6 +23,7 @@ export function ContinueJournalEditor({
   const [text, setText] = useState("");
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [showMediaEditor, setShowMediaEditor] = useState(false);
 
   const [fragmentNumber, setFragmentNumber] =
     useState(nextSequenceNo);
@@ -73,7 +75,7 @@ export function ContinueJournalEditor({
       const saved = await saveCurrentFragment();
 
       if (saved) {
-        setSuccess("Fragment saved automatically!");
+        setSuccess("Text fragment saved!");
       }
     });
   }
@@ -102,6 +104,13 @@ export function ContinueJournalEditor({
     });
   }
 
+  function handleMediaSaved() {
+    setFragmentNumber((previous) => previous + 1);
+    setShowMediaEditor(false);
+    setSuccess("Media fragment saved successfully!");
+    router.refresh();
+  }
+
   return (
     <section className="rounded-xl border border-border p-6">
       <h2 className="text-xl font-semibold">
@@ -109,9 +118,8 @@ export function ContinueJournalEditor({
       </h2>
 
       <p className="mt-2 text-sm text-muted-foreground">
-        Continue adding fragments to your journal.
-        Each fragment is saved automatically when you
-        click Add Fragment.
+        Add your thoughts, photos, or voice recordings
+        throughout the day.
       </p>
 
       <div className="mt-6 rounded-xl border border-input p-4">
@@ -138,6 +146,29 @@ export function ContinueJournalEditor({
         </p>
       </div>
 
+      <div className="mt-4 flex flex-wrap gap-3">
+        <button
+          type="button"
+          onClick={() => setShowMediaEditor((previous) => !previous)}
+          disabled={isPending}
+          className="rounded-full border border-border px-5 py-3 text-sm font-semibold transition hover:bg-muted disabled:opacity-50"
+        >
+          {showMediaEditor
+            ? "Close Media"
+            : "📷 Add Photo / 🎤 Voice"}
+        </button>
+      </div>
+
+      {showMediaEditor && (
+        <div className="mt-5">
+          <MediaFragmentEditor
+            journalId={journalId}
+            sequenceNo={fragmentNumber}
+            onMediaSaved={handleMediaSaved}
+          />
+        </div>
+      )}
+
       {error && (
         <p
           role="alert"
@@ -155,6 +186,19 @@ export function ContinueJournalEditor({
           {success}
         </p>
       )}
+
+      <div className="mt-6">
+        <MediaFragmentEditor
+          journalId={journalId}
+          sequenceNo={fragmentNumber}
+          onMediaSaved={() => {
+            setFragmentNumber((previous) => previous + 1);
+            setError("");
+            setSuccess("Media fragment saved successfully!");
+            router.refresh();
+          }}
+        />
+      </div>
 
       <div className="mt-6 flex flex-wrap justify-end gap-3">
         <button
