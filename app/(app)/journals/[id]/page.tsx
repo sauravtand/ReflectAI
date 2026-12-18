@@ -176,26 +176,61 @@ export default async function Page({
           </span>
         </p>
 
-        {/* Original active fragments */}
-        <section className="mt-8">
+        {/* Final journal */}
+        <section className="mt-6 border-t border-border pt-6">
           <h2 className="mb-4 text-xl font-semibold">
-            Your Original Fragments
+            {isAiAssisted
+              ? "Your journal"
+              : "Your journal"}
           </h2>
 
-          {!fragmentsWithMedia.length ? (
-            <p className="text-sm text-muted-foreground">
-              No original fragments found.
-            </p>
+          {aiInvalidated ? (
+            <div
+              role="status"
+              className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-5 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200"
+            >
+              <h3 className="font-semibold">
+                AI Suggestion Needs Regeneration
+              </h3>
+
+              <p className="text-sm leading-6">
+                A media fragment was removed from your
+                journal. Continue editing your journal
+                to generate a new AI suggestion using
+                your remaining fragments.
+              </p>
+            </div>
           ) : (
-            <div className="space-y-4">
+            <div className="whitespace-pre-wrap break-words leading-8">
+              {journal.final_content ||
+                (journal.status === "completed"
+                  ? "No final written text. Your saved moments are available below."
+                  : "This journal has not been completed yet.")}
+            </div>
+          )}
+        </section>
+
+        {/* Original active fragments */}
+        <details className="mt-6 rounded-xl border border-border p-4">
+          <summary className="cursor-pointer font-semibold">
+            Saved moments ({fragmentsWithMedia.length})
+          </summary>
+          <div className="mt-4">
+
+            {!fragmentsWithMedia.length ? (
+              <p className="text-sm text-muted-foreground">
+                No original fragments found.
+              </p>
+            ) : (
+              <div className="space-y-4">
                 {fragmentsWithMedia.map((fragment) => (
-                <div
-                  key={fragment.id}
-                    className="space-y-3 rounded-xl border border-border p-4"
+                  <div
+                    key={fragment.id}
+                    className="space-y-3 border-b border-border pb-4 last:border-b-0 last:pb-0"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="text-sm font-medium text-muted-foreground">
-                        Fragment {fragment.displayNumber}
+                        Moment {fragment.displayNumber}
                       </p>
 
                       <span className="rounded-full bg-muted px-3 py-1 text-xs font-medium">
@@ -222,7 +257,7 @@ export default async function Page({
                           <img
                             src={fragment.signedUrl}
                             alt={`Journal image fragment ${fragment.displayNumber}`}
-                            className="max-h-120 w-full rounded-xl object-contain"
+                            className="max-h-64 w-auto max-w-full rounded-lg object-contain"
                             loading="lazy"
                             referrerPolicy="no-referrer"
                           />
@@ -240,7 +275,7 @@ export default async function Page({
                         {fragment.signedUrl ? (
                           <audio
                             controls
-                            preload="metadata"
+                            preload="none"
                             src={fragment.signedUrl}
                             className="w-full"
                           >
@@ -273,11 +308,12 @@ export default async function Page({
                         {fragment.original_text}
                       </p>
                       )}
-                </div>
-              ))}
+                  </div>
+                ))}
               </div>
-          )}
-        </section>
+            )}
+          </div>
+        </details>
 
         {/* Retry incomplete storage deletion */}
         {pendingStorageCleanup.length > 0 && (
@@ -318,38 +354,6 @@ export default async function Page({
             ))}
           </section>
         )}
-
-        {/* Final journal */}
-        <section className="mt-10">
-          <h2 className="mb-4 text-xl font-semibold">
-            {isAiAssisted
-              ? "Final AI-Assisted Journal"
-              : "Your Complete Journal"}
-          </h2>
-
-          {aiInvalidated ? (
-            <div
-              role="status"
-              className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-5 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200"
-            >
-              <h3 className="font-semibold">
-                AI Suggestion Needs Regeneration
-              </h3>
-
-              <p className="text-sm leading-6">
-                A media fragment was removed from your
-                journal. Continue editing your journal
-                to generate a new AI suggestion using
-                your remaining fragments.
-              </p>
-            </div>
-          ) : (
-              <div className="whitespace-pre-wrap rounded-xl border border-border p-5 leading-8">
-                {journal.final_content ||
-                  "This journal has not been completed yet."}
-              </div>
-          )}
-        </section>
 
         {/* Completion information */}
         {journal.completed_at && (
