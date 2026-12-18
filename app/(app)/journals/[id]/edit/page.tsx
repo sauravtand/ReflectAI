@@ -408,7 +408,7 @@ async function EditJournalContent({
                         <img
                           src={fragment.signedUrl}
                           alt={`Journal image fragment ${fragment.displayNumber}`}
-                          className="max-h-[240px] w-full rounded-xl object-contain"
+                          className="max-h-60 w-full rounded-xl object-contain"
                           loading="lazy"
                           referrerPolicy="no-referrer"
                         />

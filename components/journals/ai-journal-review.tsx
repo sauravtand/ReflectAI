@@ -262,7 +262,7 @@ export function AiJournalReview({
               onChange={(event) => setEditedContent(event.target.value)} rows={8} maxLength={12000} disabled={isBusy}
               className="w-full resize-y rounded-lg border border-input bg-background p-3 leading-7" />
           ) : (
-            <p className="whitespace-pre-wrap break-words leading-7">{suggestion.assistance}</p>
+            <p className="whitespace-pre-wrap wrap-break-word leading-7">{suggestion.assistance}</p>
           )}
           {isEditing ? (
             <div className="flex flex-wrap gap-2">
@@ -287,7 +287,7 @@ export function AiJournalReview({
       {originalContent.trim() && (
         <details className="border-t border-border pt-3">
           <summary className="cursor-pointer text-sm font-medium">Original writing</summary>
-          <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-7">{originalContent}</p>
+          <p className="mt-3 whitespace-pre-wrap wrap-break-word text-sm leading-7">{originalContent}</p>
         </details>
       )}
     </section>

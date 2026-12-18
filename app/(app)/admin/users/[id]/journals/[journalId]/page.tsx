@@ -126,7 +126,7 @@ function Measurement({
         {label}
       </p>
 
-      <p className="mt-1 break-words font-semibold tabular-nums">
+      <p className="mt-1 wrap-break-word font-semibold tabular-nums">
         {value}
       </p>
     </div>

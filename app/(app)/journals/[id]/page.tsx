@@ -202,7 +202,7 @@ async function JournalContent({
               </p>
             </div>
           ) : (
-            <div className="whitespace-pre-wrap break-words leading-8">
+            <div className="whitespace-pre-wrap wrap-break-word leading-8">
               {journal.final_content ||
                 (journal.status === "completed"
                   ? "No final written text. Your saved moments are available below."
