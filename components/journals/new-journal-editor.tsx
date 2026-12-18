@@ -1,19 +1,24 @@
+
 "use client";
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 
 import {
-  saveJournalDraft,
+  createEmptyJournalDraft,
+  finishTraditionalJournal,
+  saveJournalDraftFragments,
   finishAiAssistedJournal,
 } from "@/app/(app)/journals/new/actions";
+
 import { FinishJournalModal } from "@/components/ui/finish-journal-modal";
-
 import { StartAiModal } from "@/components/journals/start-ai-modal";
-
 import { AiJournalAssistant } from "@/components/journals/ai-journal-assistant";
 import { TraditionalFinalEditor } from "@/components/journals/traditional-final-editor";
+import { MediaFragmentEditor } from "@/components/journals/media-fragment-editor";
+import { createClient } from "@/lib/supabase/client";
+import Image from "next/image";
 import { Badge, Card } from "@/components/ui/stage2";
 
 type NewJournalEditorProps = {
@@ -24,6 +29,7 @@ type JournalMode = "traditional" | "ai_assisted";
 
 type Fragment = {
   id: string;
+  databaseId: string | null;
   text: string;
 };
 
@@ -34,16 +40,19 @@ export function NewJournalEditor({
 
   const [title, setTitle] = useState("");
 
-
-
   const [fragments, setFragments] = useState<Fragment[]>([
     {
       id: crypto.randomUUID(),
+      databaseId: null,
       text: "",
     },
   ]);
 
   const [journalId, setJournalId] = useState<string | null>(null);
+
+  const journalIdRef = useRef<string | null>(null);
+  const [media, setMedia] = useState<{ id: string; kind: "image" | "audio"; url: string | null; sequenceNo: number }[]>([]);
+  const [mediaBusy, setMediaBusy] = useState(false);
   const [showFinishModal, setShowFinishModal] = useState(false);
 
   const [showAiModal, setShowAiModal] = useState(false);
@@ -74,12 +83,14 @@ export function NewJournalEditor({
     .filter(Boolean)
     .join("\n\n");
 
-  const fragmentsLocked = aiDecisionRecorded;
+  const fragmentsLocked = journalMode === "ai_assisted" || aiDecisionRecorded;
 
   const showTraditionalFinalEditor =
+    !aiEnabled &&
     journalMode === "traditional" &&
     journalId !== null &&
-    !hasUnsavedChanges;
+    !hasUnsavedChanges && !mediaBusy && !isSaving &&
+    (savedOriginalContent.length > 0 || media.length > 0);
 
   function clearMessages() {
     setSaveMessage("");
@@ -92,11 +103,14 @@ export function NewJournalEditor({
     setFragments([
       {
         id: crypto.randomUUID(),
+        databaseId: null,
         text: "",
       },
     ]);
 
     setJournalId(null);
+    journalIdRef.current = null;
+    setMedia([]);
     setJournalMode("traditional");
     setAiDecisionRecorded(false);
     setSavedOriginalContent("");
@@ -106,10 +120,23 @@ export function NewJournalEditor({
     setSaveError("");
   }
 
-  function validateContent() {
-    if (!combinedContent.trim()) {
+  function validateContent(allowEmpty = false) {
+    const hasEmptySavedFragment = fragments.some(
+      (fragment) =>
+        fragment.databaseId !== null &&
+        !fragment.text.trim()
+    );
+
+    if (hasEmptySavedFragment) {
       setSaveError(
-        "Write at least one fragment before saving."
+        "An existing saved fragment cannot be empty."
+      );
+      return false;
+    }
+
+    if (!combinedContent.trim() && media.length === 0 && !allowEmpty) {
+      setSaveError(
+        "Add text, a photo, or an audio fragment before saving."
       );
       return false;
     }
@@ -124,28 +151,134 @@ export function NewJournalEditor({
     return true;
   }
 
-  function getFragmentInputs() {
-    return fragments.map((fragment, index) => ({
-      sequenceNo: index + 1,
+  function getFragmentInputs(submittedFragments: Fragment[]) {
+    return submittedFragments.map((fragment) => ({
+      id: fragment.databaseId,
       text: fragment.text,
     }));
   }
 
+  function applySavedFragmentIds(
+    submittedFragments: Fragment[],
+    fragmentIds: string[]
+  ) {
+    const nonEmptyFragments = submittedFragments.filter(
+      (fragment) => fragment.text.trim().length > 0
+    );
+
+    if (nonEmptyFragments.length !== fragmentIds.length) {
+      throw new Error(
+        "The returned fragment count does not match the saved fragments."
+      );
+    }
+
+    const databaseIdsByLocalId = new Map<string, string>();
+
+    nonEmptyFragments.forEach((fragment, index) => {
+      const databaseId = fragmentIds[index];
+
+      if (!databaseId) {
+        throw new Error("Missing database fragment ID.");
+      }
+
+      databaseIdsByLocalId.set(
+        fragment.id,
+        databaseId
+      );
+    });
+
+    setFragments((previous) =>
+      previous.map((fragment) => {
+        const databaseId = databaseIdsByLocalId.get(
+          fragment.id
+        );
+
+        if (!databaseId) {
+          return fragment;
+        }
+
+        return {
+          ...fragment,
+          databaseId,
+        };
+      })
+    );
+  }
+
+  async function ensureMediaJournalId(): Promise<string> {
+    clearMessages();
+    if (!validateContent(true)) throw new Error("Invalid journal content.");
+    let id = journalIdRef.current;
+    if (combinedContent || media.length > 0) {
+      const result = await saveJournalDraftFragments({
+        journalId: id, title, mode: "traditional",
+        fragments: getFragmentInputs(fragments),
+      });
+      if (!result.success) { setSaveError(result.error); throw new Error(result.error); }
+      id = result.journalId;
+      applySavedFragmentIds(fragments, result.fragmentIds);
+    } else if (!id) {
+      const result = await createEmptyJournalDraft({ title });
+      if (!result.success) { setSaveError(result.error); throw new Error(result.error); }
+      id = result.journalId;
+    }
+    journalIdRef.current = id;
+    setJournalId(id);
+    setSavedOriginalContent(combinedContent);
+    setHasUnsavedChanges(false);
+    setSavedRevision((previous) => previous + 1);
+    return id;
+  }
+
+  async function refreshMedia() {
+    const id = journalIdRef.current;
+    if (!id) return;
+    const supabase = createClient();
+    const { data, error } = await supabase.from("journal_fragments")
+      .select("id, kind, media_path, sequence_no")
+      .eq("journal_id", id).is("deleted_at", null)
+      .in("kind", ["image", "audio"]).order("sequence_no");
+    if (error) { setSaveError("Media saved, but preview could not be loaded. Open the saved draft to view it."); return; }
+    const items = await Promise.all((data ?? []).map(async (item) => {
+      const signed = item.media_path ? await supabase.storage.from("journal-media").createSignedUrl(item.media_path, 3600) : null;
+      return { id: item.id, kind: item.kind as "image" | "audio", url: signed?.data?.signedUrl ?? null, sequenceNo: item.sequence_no };
+    }));
+    setMedia(items);
+  }
+  function handleFinishMediaOnly() {
+    if (
+      aiEnabled ||
+      !journalId ||
+      isSaving ||
+      mediaBusy ||
+      hasUnsavedChanges
+    ) return;
+    startSaving(async () => {
+      try {
+        const result = await finishTraditionalJournal({ journalId });
+        if (!result.success) { setSaveError(result.error); return; }
+        router.push(`/journals/${result.journalId}`);
+        router.refresh();
+      } catch { setSaveError("Unable to finish your journal."); }
+    });
+  }
+
   function handleSaveDraft() {
-    if (fragmentsLocked || isSaving) return;
+    if (fragmentsLocked || isSaving || mediaBusy) return;
 
     clearMessages();
 
     if (!validateContent()) return;
 
+    const submittedFragments = fragments;
+
     startSaving(async () => {
       try {
-        const result = await saveJournalDraft({
+        const result = await saveJournalDraftFragments({
           journalId,
           title,
-          content: combinedContent,
           mode: journalMode,
-          fragments: getFragmentInputs(),
+          fragments: getFragmentInputs(submittedFragments),
         });
 
         if (!result.success) {
@@ -153,6 +286,12 @@ export function NewJournalEditor({
           return;
         }
 
+        applySavedFragmentIds(
+          submittedFragments,
+          result.fragmentIds
+        );
+
+        journalIdRef.current = result.journalId;
         setJournalId(result.journalId);
         setSavedOriginalContent(combinedContent);
         setHasUnsavedChanges(false);
@@ -171,7 +310,7 @@ export function NewJournalEditor({
   }
 
   function handleStartAiAssistance() {
-    if (isSaving || fragmentsLocked) return;
+    if (isSaving || fragmentsLocked || mediaBusy) return;
 
     clearMessages();
 
@@ -182,28 +321,25 @@ export function NewJournalEditor({
       return;
     }
 
-    if (combinedContent.trim().length < 10) {
-      setSaveError(
-        "Write at least 10 characters before starting AI assistance."
-      );
-      return;
-    }
+    if (!validateContent()) return;
 
-    if (combinedContent.length > 12000) {
-      setSaveError(
-        "Your combined fragments cannot exceed 12,000 characters."
-      );
-      return;
-    }
+    // if (combinedContent.trim().length < 10) {
+    //   setSaveError(
+    //     "Write at least 10 characters before starting AI assistance."
+    //   );
+    //   return;
+    // }
+    // if (!validateContent()) return;
+
+    const submittedFragments = fragments;
 
     startSaving(async () => {
       try {
-        const result = await saveJournalDraft({
+        const result = await saveJournalDraftFragments({
           journalId,
           title,
-          content: combinedContent,
           mode: "ai_assisted",
-          fragments: getFragmentInputs(),
+          fragments: getFragmentInputs(submittedFragments),
         });
 
         if (!result.success) {
@@ -211,6 +347,12 @@ export function NewJournalEditor({
           return;
         }
 
+        applySavedFragmentIds(
+          submittedFragments,
+          result.fragmentIds
+        );
+
+        journalIdRef.current = result.journalId;
         setJournalId(result.journalId);
         setJournalMode("ai_assisted");
         setAutoGenerateAi(true);
@@ -248,7 +390,6 @@ export function NewJournalEditor({
     ) {
       return;
     }
-
 
     clearMessages();
 
@@ -307,7 +448,7 @@ export function NewJournalEditor({
           id="journal-title"
           name="title"
           value={title}
-          disabled={fragmentsLocked || isSaving}
+          disabled={fragmentsLocked || isSaving || mediaBusy}
           onChange={(event) => {
             setTitle(event.target.value);
             setHasUnsavedChanges(true);
@@ -334,7 +475,7 @@ export function NewJournalEditor({
 
               <textarea
                 value={fragment.text}
-                disabled={fragmentsLocked || isSaving}
+                disabled={fragmentsLocked || isSaving || mediaBusy}
                 onChange={(event) => {
                   setFragments((previous) =>
                     previous.map((item, i) =>
@@ -358,12 +499,13 @@ export function NewJournalEditor({
 
           <button
             type="button"
-            disabled={fragmentsLocked || isSaving}
+            disabled={fragmentsLocked || isSaving || mediaBusy}
             onClick={() => {
               setFragments((previous) => [
                 ...previous,
                 {
                   id: crypto.randomUUID(),
+                  databaseId: null,
                   text: "",
                 },
               ]);
@@ -377,6 +519,26 @@ export function NewJournalEditor({
           </button>
         </div>
 
+        {media.length > 0 && (
+          <div className="mt-6 space-y-4">
+            <h3 className="font-semibold">Saved media fragments</h3>
+            {media.map((item) => (
+              <div key={item.id} className="rounded-xl border p-4">
+                {item.url ? item.kind === "image" ? (
+                  <Image src={item.url} alt="Journal photo" width={600} height={400} unoptimized className="max-h-72 w-auto object-contain" />
+                ) : <audio src={item.url} controls className="w-full" /> : <p>Media preview unavailable.</p>}
+              </div>
+            ))}
+          </div>
+        )}
+        {!fragmentsLocked && (
+          <fieldset disabled={isSaving} className="mt-6 min-w-0">
+            <MediaFragmentEditor journalId={journalId} sequenceNo={1}
+              ensureJournalId={ensureMediaJournalId}
+              onMediaSaved={() => { void refreshMedia(); }}
+              onBusyChange={setMediaBusy} />
+          </fieldset>
+        )}
         {saveError && (
           <div
             role="alert"
@@ -406,7 +568,7 @@ export function NewJournalEditor({
           <button
             type="button"
             onClick={handleSaveDraft}
-            disabled={isSaving || fragmentsLocked}
+            disabled={isSaving || fragmentsLocked || mediaBusy}
             className="rounded-full border border-border px-5 py-3 font-semibold transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
           >
             {isSaving ? "Saving..." : "Save draft"}
@@ -430,7 +592,7 @@ export function NewJournalEditor({
       </Card>
 
       {/* Normal journaling: manual final writing */}
-      {!aiEnabled && showTraditionalFinalEditor && journalId && (
+      {showTraditionalFinalEditor && journalId && savedOriginalContent && (
         <div className="mx-auto mt-6 max-w-3xl">
           <TraditionalFinalEditor
             key={`${journalId}-${savedRevision}`}
@@ -440,6 +602,11 @@ export function NewJournalEditor({
         </div>
       )}
 
+      {showTraditionalFinalEditor && journalId && !savedOriginalContent && media.length > 0 && (
+        <Card className="mx-auto mt-6 max-w-3xl">
+          <button type="button" onClick={() => setShowFinishModal(true)} className="rounded-full bg-primary px-5 py-3 font-semibold text-primary-foreground">Finish entry</button>
+        </Card>
+      )}
       {/* AI assistance is shown only when enabled */}
       {aiEnabled &&
         (journalMode === "ai_assisted" && journalId ? (
@@ -463,10 +630,11 @@ export function NewJournalEditor({
             </h2>
 
             <p className="mt-2 text-sm leading-6 text-amber-900">
-              Your original writing will first be saved
-              separately. Gemini can then suggest a
-              first-person reflection for you to review,
-              edit, accept, or reject.
+              Your original text, photos, and audio will be
+              preserved separately. Gemini will analyse your
+              photos, transcribe your audio, and combine your
+              fragments into a first-person reflection for
+              you to review, edit, accept, or reject.
             </p>
 
             <button
@@ -474,16 +642,11 @@ export function NewJournalEditor({
               onClick={() => {
                 clearMessages();
 
-                if (combinedContent.trim().length < 10) {
-                  setSaveError(
-                    "Write at least 10 characters before starting AI assistance."
-                  );
-                  return;
-                }
+                if (!validateContent()) return;
 
                 setShowAiModal(true);
               }}
-              disabled={isSaving}
+              disabled={isSaving || mediaBusy}
               className="mt-5 rounded-full bg-amber-900 px-5 py-3 font-semibold text-white transition hover:bg-amber-950 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {isSaving
@@ -492,13 +655,15 @@ export function NewJournalEditor({
             </button>
           </Card>
         ))}
+
       <FinishJournalModal
         open={showFinishModal}
         isPending={isSaving}
         onClose={() => setShowFinishModal(false)}
-        onConfirm={handleFinishAiEntry}
-        mode="ai_assisted"
+        onConfirm={journalMode === "traditional" ? handleFinishMediaOnly : handleFinishAiEntry}
+        mode={journalMode}
       />
+
       <StartAiModal
         open={showAiModal}
         isGenerating={isSaving}

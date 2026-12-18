@@ -18,6 +18,7 @@ type Props = {
   originalContent: string;
   initialSuggestion?: AiResponse | null;
   lastRejectedInteractionId?: string | null;
+  invalidatedInteractionId?: string | null;
 };
 
 export function AiJournalReview({
@@ -25,20 +26,29 @@ export function AiJournalReview({
   originalContent,
   initialSuggestion = null,
   lastRejectedInteractionId = null,
+  invalidatedInteractionId = null,
 }: Props) {
   const router = useRouter();
 
   const [suggestion, setSuggestion] =
-    useState<AiResponse | null>(initialSuggestion);
+    useState<AiResponse | null>(
+      invalidatedInteractionId ? null : initialSuggestion
+    );
 
   const [editedContent, setEditedContent] = useState(
-    initialSuggestion?.assistance ?? ""
+    invalidatedInteractionId
+      ? ""
+      : initialSuggestion?.assistance ?? ""
   );
 
   const [isEditing, setIsEditing] = useState(false);
 
   const [rejectedId, setRejectedId] = useState<string | null>(
     lastRejectedInteractionId
+  );
+
+  const [invalidatedId, setInvalidatedId] = useState<string | null>(
+    invalidatedInteractionId
   );
 
   const [error, setError] = useState("");
@@ -78,6 +88,7 @@ export function AiJournalReview({
         setEditedContent(result.assistance);
         setIsEditing(false);
         setRejectedId(null);
+        setInvalidatedId(null);
 
         router.refresh();
       } catch {
@@ -89,7 +100,7 @@ export function AiJournalReview({
   function handleDecision(
     decision: "accepted" | "edited_accepted" | "rejected"
   ) {
-    if (!suggestion) return;
+    if (!suggestion || invalidatedId) return;
 
     setError("");
     setMessage("");
@@ -111,6 +122,7 @@ export function AiJournalReview({
 
         if (!result.success) {
           setError(result.error);
+          router.refresh();
           return;
         }
 
@@ -136,7 +148,7 @@ export function AiJournalReview({
   }
 
   function handleRegenerate() {
-    if (!suggestion) return;
+    if (!suggestion || invalidatedId) return;
 
     const previousId = suggestion.interactionId;
 
@@ -145,7 +157,7 @@ export function AiJournalReview({
 
     startTransition(async () => {
       try {
-        // First record rejection of the previous suggestion.
+        // Voluntary regeneration records a rejection.
         const decisionResult = await decideAiSuggestion({
           interactionId: previousId,
           decision: "rejected",
@@ -153,6 +165,7 @@ export function AiJournalReview({
 
         if (!decisionResult.success) {
           setError(decisionResult.error);
+          router.refresh();
           return;
         }
 
@@ -187,12 +200,15 @@ export function AiJournalReview({
         setSuggestion(result);
         setEditedContent(result.assistance);
         setRejectedId(null);
+        setInvalidatedId(null);
 
         router.refresh();
       } catch {
         setError(
           "Unable to regenerate the suggestion. Please try again."
         );
+
+        router.refresh();
       }
     });
   }
@@ -210,6 +226,29 @@ export function AiJournalReview({
         </p>
       </div>
 
+      {invalidatedId && (
+        <div
+          role="status"
+          className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200"
+        >
+          <h3 className="font-semibold">
+            AI Suggestion Needs Regeneration
+          </h3>
+
+          <p className="text-sm leading-6">
+            A media fragment was removed from your journal.
+            Your previous AI suggestion is no longer valid.
+            Generate a new suggestion using your remaining
+            journal fragments.
+          </p>
+
+          <p className="text-sm">
+            This does not count as a rejection of your
+            previous AI suggestion.
+          </p>
+        </div>
+      )}
+
       <div className="rounded-xl border p-4">
         <h3 className="mb-3 font-semibold">
           Your Original Writing
@@ -223,19 +262,23 @@ export function AiJournalReview({
       {!suggestion && (
         <button
           type="button"
-          onClick={() => generateSuggestion(rejectedId)}
+          onClick={() =>
+            generateSuggestion(invalidatedId ?? rejectedId)
+          }
           disabled={isPending}
           className="rounded-full bg-green-800 px-6 py-3 font-semibold text-white disabled:opacity-50"
         >
           {isPending
             ? "Generating..."
-            : rejectedId
-              ? "Generate Another Suggestion"
-              : "Generate AI Journal"}
+            : invalidatedId
+              ? "Regenerate AI Suggestion"
+              : rejectedId
+                ? "Generate Another Suggestion"
+                : "Generate AI Journal"}
         </button>
       )}
 
-      {suggestion && (
+      {suggestion && !invalidatedId && (
         <div className="space-y-5 rounded-xl border p-4">
           <h3 className="font-semibold">
             AI-Suggested Journal

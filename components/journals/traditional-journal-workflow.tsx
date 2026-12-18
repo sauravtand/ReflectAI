@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useState, useTransition } from "react";
@@ -14,12 +13,16 @@ type Props = {
   journalId: string;
   originalContent: string;
   nextSequenceNo: number;
+  nextDisplayNumber?: number;
+  aiEnabled?: boolean;
 };
 
 export function TraditionalJournalWorkflow({
   journalId,
   originalContent,
   nextSequenceNo,
+  nextDisplayNumber = nextSequenceNo,
+  aiEnabled = false,
 }: Props) {
   const [stage, setStage] = useState<"fragments" | "final">("fragments");
 
@@ -60,7 +63,9 @@ export function TraditionalJournalWorkflow({
             journalId={journalId}
             mode="traditional"
             nextSequenceNo={nextSequenceNo}
+            nextDisplayNumber={nextDisplayNumber}
             onStartFinalJournal={handleStartFinalJournal}
+            aiEnabled={aiEnabled}
           />
 
           {error && (
@@ -76,7 +81,6 @@ export function TraditionalJournalWorkflow({
           )}
         </>
       ) : (
-
         <TraditionalFinalEditor
           journalId={journalId}
           originalContent={savedContent}

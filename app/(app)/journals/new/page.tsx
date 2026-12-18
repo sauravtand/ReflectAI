@@ -26,7 +26,7 @@ async function JournalEditor() {
 
   return (
     <NewJournalEditor
-      key="new-journal"
+      key={crypto.randomUUID()}
       aiEnabled={!error && canUseAi === true}
     />
   );

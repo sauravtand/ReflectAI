@@ -81,13 +81,13 @@ export function AiJournalAssistant({
 
     const trimmedContent = content.trim();
 
-    if (trimmedContent.length < 10) {
-      setErrorMessage(
-        "Write at least 10 characters before requesting AI assistance.",
-      );
-      setIsGenerating(false);
-      return;
-    }
+    // if (trimmedContent.length < 10) {
+    //   setErrorMessage(
+    //     "Write at least 10 characters before requesting AI assistance.",
+    //   );
+    //   setIsGenerating(false);
+    //   return;
+    // }
 
     try {
       const response = await fetch("/api/ai/journal", {
@@ -241,6 +241,8 @@ export function AiJournalAssistant({
 
       const rejectedId = interactionId;
 
+      onFinalContent(result.data.final_content ?? content);
+
       clearPendingSuggestion();
       setRejectedInteractionId(rejectedId);
 
@@ -268,12 +270,13 @@ export function AiJournalAssistant({
       </h2>
 
       <p className="mt-2 text-sm leading-6 text-amber-900">
-        The assistant transforms your original writing into a proposed
-        first-person journal. Your original text and every AI suggestion
-        remain stored separately for research.
+        The assistant combines your original writing, image descriptions,
+        and audio transcriptions into a proposed first-person journal.
+        Your original fragments and every AI suggestion remain stored
+        separately for research.
       </p>
 
-      {!autoGenerate &&
+      {(!autoGenerate || Boolean(errorMessage)) &&
         !hasPendingSuggestion &&
         !rejectedInteractionId &&
         !hasFinalDecision && (
@@ -302,6 +305,37 @@ export function AiJournalAssistant({
             ? "Regenerating reflection..."
             : "Regenerate reflection"}
         </button>
+      )}
+
+      {isGenerating && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="mt-5 rounded-xl border border-amber-200 bg-white p-5"
+        >
+          <div className="flex items-center gap-4">
+            <div
+              aria-hidden="true"
+              className="h-9 w-9 shrink-0 animate-spin rounded-full border-4 border-amber-200 border-t-amber-800"
+            />
+
+            <div>
+              <p className="font-semibold text-amber-950">
+                Generating your journal reflection...
+              </p>
+
+              <p className="mt-1 text-sm text-amber-900">
+                Analysing your journal fragments and preparing
+                your reflection.
+              </p>
+            </div>
+          </div>
+
+          <p className="mt-4 text-xs text-muted-foreground">
+            This may take a little longer when your journal
+            contains photos or audio. Please keep this page open.
+          </p>
+        </div>
       )}
 
       {errorMessage && (
