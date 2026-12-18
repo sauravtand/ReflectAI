@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Suspense } from "react";
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
 
@@ -27,7 +28,33 @@ function formatDate(value: string) {
   });
 }
 
-export default async function DashboardPage() {
+export default function DashboardPage() {
+  return (
+    <Suspense fallback={<DashboardLoading />}>
+      <DashboardContent />
+    </Suspense>
+  );
+}
+
+function DashboardLoading() {
+  return (
+    <main className="space-y-8" aria-busy="true" aria-label="Loading dashboard">
+      <div className="space-y-3">
+        <div className="h-4 w-40 animate-pulse rounded bg-muted" />
+        <div className="h-9 w-64 max-w-full animate-pulse rounded bg-muted" />
+      </div>
+      <div className="h-40 animate-pulse rounded-xl bg-muted" />
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+        {Array.from({ length: 5 }, (_, index) => (
+          <div key={index} className="h-24 animate-pulse rounded-xl bg-muted" />
+        ))}
+      </div>
+      <p className="sr-only">Loading dashboard...</p>
+    </main>
+  );
+}
+
+async function DashboardContent() {
   await connection();
 
   const supabase = await createClient();

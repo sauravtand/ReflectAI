@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 
@@ -9,7 +10,7 @@ import { AiJournalReview } from "@/components/journals/ai-journal-review";
 import { FinishAiJournalButton } from "@/components/journals/finish-ai-journal-button";
 import { DeleteMediaFragmentButton } from "@/components/journals/delete-media-fragment-button";
 
-export default async function EditJournalPage({
+async function EditJournalContent({
   params,
 }: {
   params: Promise<{ id: string }>;
@@ -481,5 +482,22 @@ export default async function EditJournalPage({
       </details>
 
     </main>
+  );
+}
+
+export default function EditJournalPage({ params }: { params: Promise<{ id: string }> }) {
+  return (
+    <Suspense
+      fallback={
+        <div
+          role="status"
+          className="animate-pulse rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground"
+        >
+          Loading journal editor...
+        </div>
+      }
+    >
+      <EditJournalContent params={params} />
+    </Suspense>
   );
 }

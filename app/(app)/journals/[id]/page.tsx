@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 
@@ -5,7 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { Badge, Card, PageHeader } from "@/components/ui/stage2";
 import { DeleteMediaFragmentButton } from "@/components/journals/delete-media-fragment-button";
 
-export default async function Page({
+async function JournalContent({
   params,
 }: {
   params: Promise<{ id: string }>;
@@ -369,5 +370,22 @@ export default async function Page({
         )}
       </Card>
     </>
+  );
+}
+
+export default function Page({ params }: { params: Promise<{ id: string }> }) {
+  return (
+    <Suspense
+      fallback={
+        <div
+          role="status"
+          className="animate-pulse rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground"
+        >
+          Loading journal...
+        </div>
+      }
+    >
+      <JournalContent params={params} />
+    </Suspense>
   );
 }

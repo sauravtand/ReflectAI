@@ -1,5 +1,4 @@
-export const instant = false;
-
+import { Suspense } from "react";
 import { connection } from "next/server";
 import Link from "next/link";
 
@@ -11,7 +10,7 @@ import {
 
 import { createClient } from "@/lib/supabase/server";
 
-export default async function JournalsPage() {
+async function JournalsContent() {
   await connection();
 
   const supabase = await createClient();
@@ -158,5 +157,22 @@ export default async function JournalsPage() {
         )}
       </div>
     </>
+  );
+}
+
+export default function JournalsPage() {
+  return (
+    <Suspense
+      fallback={
+        <div
+          role="status"
+          className="animate-pulse rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground"
+        >
+          Loading journals...
+        </div>
+      }
+    >
+      <JournalsContent  />
+    </Suspense>
   );
 }

@@ -1,0 +1,2546 @@
+
+========== app/(app)/journals/[id]/page.tsx ==========
+import { notFound, redirect } from "next/navigation";
+import { connection } from "next/server";
+
+import { createClient } from "@/lib/supabase/server";
+import { Badge, Card, PageHeader } from "@/components/ui/stage2";
+import { DeleteMediaFragmentButton } from "@/components/journals/delete-media-fragment-button";
+
+export default async function Page({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  await connection();
+
+  const { id } = await params;
+
+  const supabase = await createClient();
+
+  // Check authentication
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    redirect("/login");
+  }
+
+  // Load the journal belonging to the logged-in user
+  const { data: journal, error } = await supabase
+    .from("journal_entries")
+    .select("*")
+    .eq("id", id)
+    .eq("user_id", user.id)
+    .is("deleted_at", null)
+    .single();
+
+  if (error || !journal) {
+    notFound();
+  }
+
+  // Retrieve all fragments, including deletion status.
+  const { data: fragments, error: fragmentsError } =
+    await supabase
+      .from("journal_fragments")
+      .select(
+        "id, sequence_no, kind, original_text, media_path, media_mime_type, transcription, deleted_at, storage_deleted_at"
+      )
+      .eq("journal_id", id)
+      .eq("user_id", user.id)
+      .order("sequence_no", { ascending: true });
+
+  if (fragmentsError) {
+    throw new Error("Unable to load journal fragments.");
+  }
+
+  const allFragments = fragments ?? [];
+
+  // Display only active fragments.
+  const activeFragments = allFragments.filter(
+    (fragment) => fragment.deleted_at === null
+  );
+
+  // Identify deleted media requiring storage cleanup.
+  const pendingStorageCleanup = allFragments.filter(
+    (fragment) =>
+      fragment.deleted_at !== null &&
+      fragment.storage_deleted_at === null &&
+      (fragment.kind === "image" ||
+        fragment.kind === "audio")
+  );
+
+  // Generate temporary signed URLs for active private media only.
+  const fragmentsWithMedia = await Promise.all(
+    activeFragments.map(async (fragment, index) => {
+      let signedUrl: string | null = null;
+
+      if (
+        (fragment.kind === "image" ||
+          fragment.kind === "audio") &&
+        fragment.media_path
+      ) {
+        const expectedPrefix = `${user.id}/${id}/`;
+
+        if (fragment.media_path.startsWith(expectedPrefix)) {
+          const { data, error: mediaError } =
+            await supabase.storage
+              .from("journal-media")
+              .createSignedUrl(fragment.media_path, 3600);
+
+          if (mediaError) {
+            console.error(
+              "Unable to load journal media:",
+              fragment.id,
+              mediaError.message
+            );
+          } else {
+            signedUrl = data?.signedUrl ?? null;
+          }
+        }
+      }
+
+      return {
+        ...fragment,
+        signedUrl,
+        displayNumber: index + 1,
+      };
+    })
+  );
+
+  const isAiAssisted = journal.mode === "ai_assisted";
+
+  // Check whether the latest AI suggestion is invalidated.
+  let aiInvalidated = false;
+
+  if (isAiAssisted && journal.status === "draft") {
+    const { data: latestAiInteraction, error: aiError } =
+      await supabase
+        .from("ai_interactions")
+        .select("id, invalidated_at")
+        .eq("journal_id", id)
+        .eq("user_id", user.id)
+        .order("suggestion_position", {
+          ascending: false,
+          nullsFirst: false,
+        })
+        .order("requested_at", {
+          ascending: false,
+        })
+        .order("id", {
+          ascending: false,
+        })
+        .limit(1)
+        .maybeSingle();
+
+    if (aiError) {
+      throw new Error("Unable to load AI interaction.");
+    }
+
+    aiInvalidated = Boolean(
+      latestAiInteraction?.invalidated_at
+    );
+  }
+
+  return (
+    <>
+      <PageHeader
+        eyebrow="Journal entry"
+        title={journal.title ?? "Untitled Journal"}
+        description={new Date(
+          journal.created_at
+        ).toLocaleDateString("en-GB", {
+          dateStyle: "long",
+        })}
+      />
+
+      <Card className="mx-auto max-w-3xl">
+        {/* Journal information */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Badge tone={isAiAssisted ? "gold" : "sage"}>
+            {isAiAssisted
+              ? "AI-assisted journal"
+              : "Normal journal"}
+          </Badge>
+
+          <span className="text-sm text-muted-foreground">
+            {new Date(
+              journal.created_at
+            ).toLocaleString("en-GB")}
+          </span>
+        </div>
+
+        <p className="mt-3 text-sm text-muted-foreground">
+          Status:{" "}
+          <span className="font-semibold capitalize">
+            {journal.status}
+          </span>
+        </p>
+
+        {/* Final journal */}
+        <section className="mt-6 border-t border-border pt-6">
+          <h2 className="mb-4 text-xl font-semibold">
+            {isAiAssisted
+              ? "Your journal"
+              : "Your journal"}
+          </h2>
+
+          {aiInvalidated ? (
+            <div
+              role="status"
+              className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-5 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200"
+            >
+              <h3 className="font-semibold">
+                AI Suggestion Needs Regeneration
+              </h3>
+
+              <p className="text-sm leading-6">
+                A media fragment was removed from your
+                journal. Continue editing your journal
+                to generate a new AI suggestion using
+                your remaining fragments.
+              </p>
+            </div>
+          ) : (
+            <div className="whitespace-pre-wrap break-words leading-8">
+              {journal.final_content ||
+                (journal.status === "completed"
+                  ? "No final written text. Your saved moments are available below."
+                  : "This journal has not been completed yet.")}
+            </div>
+          )}
+        </section>
+
+        {/* Original active fragments */}
+        <details className="mt-6 rounded-xl border border-border p-4">
+          <summary className="cursor-pointer font-semibold">
+            Saved moments ({fragmentsWithMedia.length})
+          </summary>
+          <div className="mt-4">
+
+            {!fragmentsWithMedia.length ? (
+              <p className="text-sm text-muted-foreground">
+                No original fragments found.
+              </p>
+            ) : (
+              <div className="space-y-4">
+                {fragmentsWithMedia.map((fragment) => (
+                  <div
+                    key={fragment.id}
+                    className="space-y-3 border-b border-border pb-4 last:border-b-0 last:pb-0"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-sm font-medium text-muted-foreground">
+                        Moment {fragment.displayNumber}
+                      </p>
+
+                      <span className="rounded-full bg-muted px-3 py-1 text-xs font-medium">
+                        {fragment.kind === "image"
+                          ? "Image"
+                          : fragment.kind === "audio"
+                            ? "Audio"
+                            : "Text"}
+                      </span>
+                    </div>
+
+                    {/* Text fragment */}
+                    {fragment.kind === "text" && (
+                      <p className="whitespace-pre-wrap leading-7">
+                        {fragment.original_text}
+                      </p>
+                    )}
+
+                    {/* Image fragment */}
+                    {fragment.kind === "image" && (
+                      <>
+                        {fragment.signedUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={fragment.signedUrl}
+                            alt={`Journal image fragment ${fragment.displayNumber}`}
+                            className="max-h-64 w-auto max-w-full rounded-lg object-contain"
+                            loading="lazy"
+                            referrerPolicy="no-referrer"
+                          />
+                        ) : (
+                          <p className="text-sm text-muted-foreground">
+                            Unable to load this image.
+                          </p>
+                        )}
+                      </>
+                    )}
+
+                    {/* Audio fragment */}
+                    {fragment.kind === "audio" && (
+                      <>
+                        {fragment.signedUrl ? (
+                          <audio
+                            controls
+                            preload="none"
+                            src={fragment.signedUrl}
+                            className="w-full"
+                          >
+                            Your browser does not support audio playback.
+                          </audio>
+                        ) : (
+                          <p className="text-sm text-muted-foreground">
+                            Unable to load this audio recording.
+                          </p>
+                        )}
+
+                        {fragment.transcription && (
+                          <div className="rounded-lg bg-muted p-4">
+                            <h3 className="mb-2 text-sm font-semibold">
+                              Transcription
+                            </h3>
+
+                            <p className="whitespace-pre-wrap text-sm leading-7">
+                              {fragment.transcription}
+                            </p>
+                          </div>
+                        )}
+                      </>
+                    )}
+
+                    {/* Existing text associated with media */}
+                    {fragment.kind !== "text" &&
+                      fragment.original_text && (
+                      <p className="whitespace-pre-wrap leading-7">
+                        {fragment.original_text}
+                      </p>
+                      )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </details>
+
+        {/* Retry incomplete storage deletion */}
+        {pendingStorageCleanup.length > 0 && (
+          <section className="mt-8 space-y-4 rounded-xl border border-amber-300 p-5 dark:border-amber-800">
+            <h2 className="text-xl font-semibold">
+              Pending Media Cleanup
+            </h2>
+
+            <p className="text-sm text-muted-foreground">
+              The following media fragments have been
+              removed from your journal, but their storage
+              deletion has not yet been confirmed.
+            </p>
+
+            {pendingStorageCleanup.map((fragment) => (
+              <div
+                key={`cleanup-${fragment.id}`}
+                className="space-y-3 rounded-lg border p-4"
+              >
+                <p className="text-sm font-medium">
+                  {fragment.kind === "image"
+                    ? "Deleted image"
+                    : "Deleted audio recording"}
+                </p>
+
+                <DeleteMediaFragmentButton
+                  journalId={id}
+                  fragmentId={fragment.id}
+                  kind={
+                    fragment.kind === "image"
+                      ? "image"
+                      : "audio"
+                  }
+                  sequenceNo={fragment.sequence_no}
+                  cleanupOnly
+                />
+              </div>
+            ))}
+          </section>
+        )}
+
+        {/* Completion information */}
+        {journal.completed_at && (
+          <p className="mt-6 text-sm text-muted-foreground">
+            Completed on{" "}
+            {new Date(
+              journal.completed_at
+            ).toLocaleString("en-GB", {
+              dateStyle: "long",
+              timeStyle: "short",
+            })}
+          </p>
+        )}
+      </Card>
+    </>
+  );
+}
+
+========== app/(app)/journals/[id]/edit/page.tsx ==========
+import { notFound, redirect } from "next/navigation";
+import { connection } from "next/server";
+
+import { createClient } from "@/lib/supabase/server";
+
+import { TraditionalJournalWorkflow } from "@/components/journals/traditional-journal-workflow";
+import { ContinueJournalEditor } from "@/components/journals/continue-journal-editor";
+import { AiJournalReview } from "@/components/journals/ai-journal-review";
+import { FinishAiJournalButton } from "@/components/journals/finish-ai-journal-button";
+import { DeleteMediaFragmentButton } from "@/components/journals/delete-media-fragment-button";
+
+export default async function EditJournalPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  await connection();
+
+  const { id } = await params;
+
+  const supabase = await createClient();
+
+  // Check authentication
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    redirect("/login");
+  }
+  const { data: canUseAi, error: aiAccessError } =
+    await supabase.rpc("can_use_ai");
+
+  const aiEnabled = !aiAccessError && canUseAi === true;
+  // Load the existing journal
+  const { data: journal, error } = await supabase
+    .from("journal_entries")
+    .select("*")
+    .eq("id", id)
+    .eq("user_id", user.id)
+    .is("deleted_at", null)
+    .single();
+
+  if (error || !journal) {
+    notFound();
+  }
+
+  // Load all fragments, including logically deleted fragments.
+  // Deleted fragments retain their historical sequence numbers.
+  const { data: fragments, error: fragmentsError } =
+    await supabase
+      .from("journal_fragments")
+      .select(
+        "id, sequence_no, kind, original_text, media_path, media_mime_type, transcription, deleted_at, storage_deleted_at, storage_deletion_error"
+      )
+      .eq("journal_id", id)
+      .eq("user_id", user.id)
+      .order("sequence_no", { ascending: true });
+
+  if (fragmentsError) {
+    throw new Error("Unable to load journal fragments.");
+  }
+
+  const allFragments = fragments ?? [];
+
+  // Calculate the next sequence number using all historical fragments.
+  const nextSequenceNo =
+    allFragments.reduce(
+      (highest, fragment) =>
+        Math.max(highest, fragment.sequence_no),
+      0
+    ) + 1;
+
+  // Only active fragments are displayed or used as original content.
+  const activeFragments = allFragments.filter(
+    (fragment) => fragment.deleted_at === null
+  );
+
+  // Calculate the next visible fragment number.
+  const nextDisplayNumber = activeFragments.length + 1;
+
+  // Deleted media that still requires physical storage cleanup.
+  const pendingStorageCleanup = allFragments.filter(
+    (fragment) =>
+      fragment.deleted_at !== null &&
+      fragment.storage_deleted_at === null &&
+      (fragment.kind === "image" ||
+        fragment.kind === "audio")
+  );
+
+  // Generate temporary signed URLs for active private media only.
+  const fragmentsWithMedia = await Promise.all(
+    activeFragments.map(async (fragment, index) => {
+      let signedUrl: string | null = null;
+
+      if (
+        (fragment.kind === "image" ||
+          fragment.kind === "audio") &&
+        fragment.media_path
+      ) {
+        const expectedPrefix = `${user.id}/${id}/`;
+
+        if (fragment.media_path.startsWith(expectedPrefix)) {
+          const { data, error: mediaError } =
+            await supabase.storage
+              .from("journal-media")
+              .createSignedUrl(fragment.media_path, 3600);
+
+          if (mediaError) {
+            console.error(
+              "Unable to load journal media:",
+              fragment.id,
+              mediaError.message
+            );
+          } else {
+            signedUrl = data?.signedUrl ?? null;
+          }
+        }
+      }
+      return {
+        ...fragment,
+        signedUrl,
+        displayNumber: index + 1,
+      };
+    })
+  );
+
+  // Load latest AI interaction when applicable.
+  let latestAiInteraction: {
+    id: string;
+    decision: string;
+    generated_content: string;
+    final_accepted_content: string | null;
+    invalidated_at: string | null;
+    invalidation_reason: string | null;
+  } | null = null;
+
+  if (journal.mode === "ai_assisted") {
+    const { data, error: aiError } = await supabase
+      .from("ai_interactions")
+      .select(
+        "id, decision, generated_content, final_accepted_content, invalidated_at, invalidation_reason"
+      )
+      .eq("journal_id", id)
+      .eq("user_id", user.id)
+      .order("suggestion_position", {
+        ascending: false,
+        nullsFirst: false,
+      })
+      .order("requested_at", {
+        ascending: false,
+      })
+      .order("id", {
+        ascending: false,
+      })
+      .limit(1)
+      .maybeSingle();
+
+    if (aiError) {
+      throw new Error("Unable to load AI interaction.");
+    }
+
+    latestAiInteraction = data;
+  }
+
+  // Exclude logically deleted fragments from original content.
+  const originalContent = activeFragments
+    .map((fragment) => fragment.original_text?.trim())
+    .filter(Boolean)
+    .join("\n\n");
+
+  const aiStarted = latestAiInteraction !== null;
+
+  const aiInvalidated = Boolean(
+    latestAiInteraction?.invalidated_at
+  );
+
+  // An invalidated decision remains in research history,
+  // but cannot be used to complete the current journal.
+  const aiDecisionRecorded =
+    !aiInvalidated &&
+    (
+      latestAiInteraction?.decision === "accepted" ||
+      latestAiInteraction?.decision === "edited_accepted" ||
+      latestAiInteraction?.decision === "rejected"
+    );
+
+  // Reset the traditional workflow when a fragment is deleted.
+  const deletionRevision = allFragments
+    .filter((fragment) => fragment.deleted_at !== null)
+    .map(
+      (fragment) =>
+        `${fragment.id}:${fragment.deleted_at}`
+    )
+    .join("|");
+
+  return (
+    <main className="mx-auto max-w-3xl space-y-4 px-4 py-6 sm:px-6">
+      <div>
+        <h1 className="text-3xl font-semibold">
+          {journal.title || "Untitled Journal"}
+        </h1>
+
+        <p className="mt-2 text-sm text-muted-foreground">
+          {journal.status === "completed"
+            ? "Completed journal"
+            : "Continue your journal"}
+        </p>
+      </div>
+
+      {/* Retry incomplete storage deletion without displaying deleted media. */}
+      {pendingStorageCleanup.length > 0 && (
+        <section className="space-y-4 rounded-xl border border-amber-300 p-6 dark:border-amber-800">
+          <h2 className="text-xl font-semibold">
+            Pending Media Cleanup
+          </h2>
+
+          <p className="text-sm text-muted-foreground">
+            The following media fragments have been removed
+            from your journal, but their storage deletion
+            has not yet been confirmed.
+          </p>
+
+          {pendingStorageCleanup.map((fragment) => (
+            <div
+              key={`cleanup-${fragment.id}`}
+              className="space-y-3 rounded-lg border p-4"
+            >
+              <p className="text-sm font-medium">
+                {fragment.kind === "image"
+                  ? "Deleted image"
+                  : "Deleted audio recording"}
+              </p>
+
+              <DeleteMediaFragmentButton
+                journalId={id}
+                fragmentId={fragment.id}
+                kind={
+                  fragment.kind === "image"
+                    ? "image"
+                    : "audio"
+                }
+                sequenceNo={fragment.sequence_no}
+                cleanupOnly
+              />
+            </div>
+          ))}
+        </section>
+      )}
+
+      {journal.status === "draft" ? (
+        <div className="space-y-6">
+          {/* Normal journal workflow */}
+          {journal.mode === "traditional" && (
+            <TraditionalJournalWorkflow
+              key={`traditional-${id}-${deletionRevision}`}
+              journalId={id}
+              originalContent={originalContent}
+              nextSequenceNo={nextSequenceNo}
+              nextDisplayNumber={nextDisplayNumber}
+              aiEnabled={aiEnabled}
+            />
+          )}
+
+          {/* AI journal before generating a suggestion */}
+          {journal.mode === "ai_assisted" && !aiStarted && (
+            <>
+              <ContinueJournalEditor
+                journalId={id}
+                mode="ai_assisted"
+                nextSequenceNo={nextSequenceNo}
+                nextDisplayNumber={nextDisplayNumber}
+              />
+
+              <AiJournalReview
+                key={`ai-initial-${id}-${deletionRevision}`}
+                journalId={id}
+                originalContent={originalContent}
+              />
+            </>
+          )}
+
+          {/* AI suggestion invalidated by media deletion */}
+          {journal.mode === "ai_assisted" &&
+            aiInvalidated &&
+            latestAiInteraction && (
+              <AiJournalReview
+                key={`ai-invalidated-${latestAiInteraction.id}-${latestAiInteraction.invalidated_at}-${deletionRevision}`}
+                journalId={id}
+                originalContent={originalContent}
+                invalidatedInteractionId={
+                  latestAiInteraction.id
+                }
+              />
+            )}
+
+          {/* Valid AI decision already recorded */}
+          {journal.mode === "ai_assisted" &&
+            aiDecisionRecorded && (
+              <section className="space-y-5 rounded-xl border p-6">
+                <h2 className="text-xl font-semibold">
+                  Your Journal Is Ready
+                </h2>
+
+                <p className="text-sm text-muted-foreground">
+                  Your AI decision has been saved.
+                  You can now finish your journal.
+                </p>
+
+                <div className="rounded-xl border p-4">
+                  <h3 className="mb-3 font-semibold">
+                    Final Journal
+                  </h3>
+
+                  <p className="whitespace-pre-wrap leading-7">
+                    {latestAiInteraction?.decision === "rejected"
+                      ? originalContent
+                      : latestAiInteraction?.final_accepted_content}
+                  </p>
+                </div>
+
+              {aiEnabled &&
+                latestAiInteraction?.decision === "rejected" && (
+                  <AiJournalReview
+                    key={`ai-rejected-${latestAiInteraction.id}`}
+                    journalId={id}
+                    originalContent={originalContent}
+                    lastRejectedInteractionId={latestAiInteraction.id}
+                  />
+                )}
+
+              <FinishAiJournalButton journalId={id} />
+              </section>
+            )}
+
+          {/* Restore an existing valid pending AI suggestion */}
+          {journal.mode === "ai_assisted" &&
+            aiStarted &&
+            !aiInvalidated &&
+            !aiDecisionRecorded &&
+            latestAiInteraction?.decision === "pending" && (
+              <AiJournalReview
+              key={`ai-pending-${latestAiInteraction.id}`}
+                journalId={id}
+                originalContent={originalContent}
+                initialSuggestion={{
+                  interactionId: latestAiInteraction.id,
+                  assistance:
+                    latestAiInteraction.generated_content,
+                  model: "saved",
+                }}
+              />
+            )}
+        </div>
+      ) : (
+        <section className="rounded-xl border p-6">
+          <p className="text-muted-foreground">
+              This journal has been completed.
+            You cannot add more fragments.
+          </p>
+        </section>
+      )}
+      {/* Original active fragments */}
+      <details className="rounded-xl border p-4">
+        <summary className="cursor-pointer font-semibold">
+          Saved moments ({activeFragments.length})
+        </summary>
+        <div className="mt-4">
+
+          {!fragmentsWithMedia.length ? (
+            <p className="text-muted-foreground">
+              No fragments saved yet.
+            </p>
+          ) : (
+            <div className="space-y-4">
+              {fragmentsWithMedia.map((fragment) => (
+                <div
+                  key={fragment.id}
+                  className="space-y-3 rounded-lg border p-4"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-sm font-medium text-muted-foreground">
+                      Moment {fragment.displayNumber}
+                    </p>
+
+                    <span className="rounded-full bg-muted px-3 py-1 text-xs font-medium">
+                      {fragment.kind === "image"
+                        ? "Image"
+                        : fragment.kind === "audio"
+                          ? "Audio"
+                          : "Text"}
+                    </span>
+                  </div>
+
+                  {/* Text fragment */}
+                  {fragment.kind === "text" && (
+                    <p className="whitespace-pre-wrap leading-7">
+                      {fragment.original_text}
+                    </p>
+                  )}
+
+                  {/* Image fragment */}
+                  {fragment.kind === "image" && (
+                    <>
+                      {fragment.signedUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={fragment.signedUrl}
+                          alt={`Journal image fragment ${fragment.displayNumber}`}
+                          className="max-h-[240px] w-full rounded-xl object-contain"
+                          loading="lazy"
+                          referrerPolicy="no-referrer"
+                        />
+                      ) : (
+                        <p className="text-sm text-muted-foreground">
+                          Unable to load this image.
+                        </p>
+                      )}
+                    </>
+                  )}
+
+                  {/* Audio fragment */}
+                  {fragment.kind === "audio" && (
+                    <>
+                      {fragment.signedUrl ? (
+                        <audio
+                          controls
+                          preload="metadata"
+                          src={fragment.signedUrl}
+                          className="w-full"
+                        >
+                          Your browser does not support audio playback.
+                        </audio>
+                      ) : (
+                        <p className="text-sm text-muted-foreground">
+                          Unable to load this audio recording.
+                        </p>
+                      )}
+
+                      {fragment.transcription && (
+                        <div className="rounded-lg bg-muted p-4">
+                          <h3 className="mb-2 text-sm font-semibold">
+                            Transcription
+                          </h3>
+
+                          <p className="whitespace-pre-wrap text-sm leading-7">
+                            {fragment.transcription}
+                          </p>
+                        </div>
+                      )}
+                    </>
+                  )}
+
+                  {/* Existing text associated with media */}
+                  {fragment.kind !== "text" &&
+                    fragment.original_text && (
+                      <p className="whitespace-pre-wrap leading-7">
+                        {fragment.original_text}
+                      </p>
+                    )}
+
+                  {/* Allow media deletion while the journal is a draft. */}
+                  {journal.status === "draft" &&
+                    (fragment.kind === "image" ||
+                      fragment.kind === "audio") && (
+                      <DeleteMediaFragmentButton
+                        journalId={id}
+                        fragmentId={fragment.id}
+                        kind={fragment.kind}
+                        sequenceNo={fragment.displayNumber}
+                        showAiWarning={
+                          journal.mode === "ai_assisted" && aiStarted
+                        }
+                      />
+                    )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </details>
+
+    </main>
+  );
+}
+
+========== app/(app)/journals/page.tsx ==========
+export const instant = false;
+
+import { connection } from "next/server";
+import Link from "next/link";
+
+import {
+  PageHeader,
+  Card,
+  Badge,
+} from "@/components/ui/stage2";
+
+import { createClient } from "@/lib/supabase/server";
+
+export default async function JournalsPage() {
+  await connection();
+
+  const supabase = await createClient();
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return (
+      <Card>
+        <p>Please log in to view your journals.</p>
+      </Card>
+    );
+  }
+
+  const { data: journals, error } = await supabase
+    .from("journal_entries")
+    .select(
+      "id,title,mode,status,final_content,created_at,completed_at",
+    )
+    .eq("user_id", user.id)
+    .is("deleted_at", null)
+    .order("created_at", { ascending: false });
+
+  if (error) {
+    return (
+      <Card>
+        <p className="text-red-700">
+          Unable to load your journals.
+        </p>
+      </Card>
+    );
+  }
+
+  return (
+    <>
+      <PageHeader
+        eyebrow="Journal history"
+        title="Your journals"
+        description="Continue your drafts or revisit completed journals."
+      />
+
+      <div className="mb-6 flex justify-end">
+        <Link
+          href="/journals/new"
+          className="rounded-full bg-primary px-5 py-3 font-semibold text-primary-foreground"
+        >
+          + New Journal
+        </Link>
+      </div>
+
+      <div className="grid gap-4">
+        {journals?.map((journal) => {
+          const isDraft = journal.status === "draft";
+
+          return (
+            <Card key={journal.id}>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap gap-2">
+                  <Badge
+                    tone={
+                      journal.mode === "ai_assisted"
+                        ? "gold"
+                        : "sage"
+                    }
+                  >
+                    {journal.mode === "ai_assisted"
+                      ? "AI-assisted"
+                      : "Normal journal"}
+                  </Badge>
+
+                  <span
+                    className={`rounded-full px-3 py-1 text-xs font-semibold ${isDraft
+                      ? "bg-amber-100 text-amber-900"
+                      : "bg-emerald-100 text-emerald-900"
+                      }`}
+                  >
+                    {isDraft ? "Draft" : "Completed"}
+                  </span>
+                </div>
+
+                <time className="text-sm text-muted-foreground">
+                  {new Date(journal.created_at).toLocaleDateString(
+                    "en-GB",
+                    {
+                      weekday: "short",
+                      day: "numeric",
+                      month: "short",
+                      year: "numeric",
+                    },
+                  )}
+                </time>
+              </div>
+
+              <h2 className="mt-4 font-serif text-2xl font-semibold">
+                {journal.title || "Untitled Journal"}
+              </h2>
+
+              <p className="mt-3 line-clamp-3 whitespace-pre-wrap text-muted-foreground">
+                {journal.final_content}
+              </p>
+
+              <div className="mt-5 flex flex-wrap gap-3 border-t border-border pt-4">
+                {isDraft ? (
+                  <Link
+                    href={`/journals/${journal.id}/edit`}
+                    className="rounded-full bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground"
+                  >
+                    Continue Writing
+                  </Link>
+                ) : (
+                  <Link
+                    href={`/journals/${journal.id}`}
+                    className="rounded-full border border-border px-5 py-2 text-sm font-semibold hover:bg-muted"
+                  >
+                    View Journal
+                  </Link>
+                )}
+              </div>
+            </Card>
+          );
+        })}
+
+        {(!journals || journals.length === 0) && (
+          <Card>
+            <div className="py-8 text-center">
+              <h2 className="font-serif text-2xl font-semibold">
+                No journals yet
+              </h2>
+
+              <p className="mt-3 text-muted-foreground">
+                Start writing your first journal.
+              </p>
+
+              <Link
+                href="/journals/new"
+                className="mt-5 inline-block rounded-full bg-primary px-5 py-3 font-semibold text-primary-foreground"
+              >
+                Create Journal
+              </Link>
+            </div>
+          </Card>
+        )}
+      </div>
+    </>
+  );
+}
+
+========== app/(app)/settings/page.tsx ==========
+import { connection } from "next/server";
+import { redirect } from "next/navigation";
+
+import { createClient } from "@/lib/supabase/server";
+import { SettingsForm } from "@/components/settings/settings-form";
+import { PageHeader } from "@/components/ui/stage2";
+
+export default async function SettingsPage() {
+  await connection();
+
+  const supabase = await createClient();
+
+  // Get the authenticated user
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+
+  if (authError || !user) {
+    redirect("/login");
+  }
+
+  // Load the user's profile
+  const { data: profile, error: profileError } =
+    await supabase
+      .from("profiles")
+      .select("display_name, role")
+      .eq("id", user.id)
+      .single();
+
+  if (profileError || !profile) {
+    throw new Error("Unable to load your profile.");
+  }
+
+  // Load saved reminder preferences
+  const { data: settings, error: settingsError } =
+    await supabase
+      .from("user_settings")
+      .select(
+        "daily_reminder_enabled, reminder_time, timezone"
+      )
+      .eq("user_id", user.id)
+      .maybeSingle();
+
+  if (settingsError) {
+    throw new Error("Unable to load reminder settings.");
+  }
+
+  // Default values if settings have not been created
+  const reminderEnabled =
+    settings?.daily_reminder_enabled ?? true;
+
+  const reminderTime =
+    settings?.reminder_time?.slice(0, 5) ?? "19:00";
+
+  const timezone =
+    settings?.timezone ?? "Europe/Copenhagen";
+
+  return (
+    <>
+      <PageHeader
+        eyebrow="Your account"
+        title="Settings"
+        description="Manage your profile and daily journal reminder preferences."
+      />
+
+      <SettingsForm
+        displayName={profile.display_name ?? ""}
+        email={user.email ?? ""}
+        role={profile.role}
+        reminderEnabled={reminderEnabled}
+        reminderTime={reminderTime}
+        timezone={timezone}
+      />
+    </>
+  );
+}
+
+========== app/(app)/admin/page.tsx ==========
+import { setAiAssistanceEnabled } from "@/app/(app)/admin/actions";
+import { requireAdmin } from "@/lib/auth/require-user";
+import { createClient } from "@/lib/supabase/server";
+import { connection } from "next/server";
+
+export default async function AdminPage() {
+  await connection();
+  const { profile } = await requireAdmin();
+  const supabase = await createClient();
+
+  const { data: settings, error } = await supabase
+    .from("ai_feature_settings")
+    .select("ai_assistance_enabled, updated_at")
+    .eq("id", 1)
+    .single();
+
+  if (error || !settings) {
+    throw new Error(
+      `Unable to load AI settings: ${error?.message ?? "Setting not found"}`,
+    );
+  }
+
+  const enabled = settings.ai_assistance_enabled;
+
+  // Retrieve registered users for the administrator
+  const { data: users, error: usersError } =
+    await supabase.rpc("admin_get_user_profiles");
+
+  if (usersError) {
+    console.error(
+      "Unable to load user profiles:",
+      usersError.message
+    );
+
+    throw new Error("Unable to load user profiles.");
+  }
+
+
+  return (
+    <div className="space-y-8">
+      <header>
+        <p className="text-sm font-semibold uppercase tracking-[0.18em] text-primary">
+          Administration
+        </p>
+
+        <h1 className="mt-2 font-serif text-4xl font-bold">
+          AI assistance
+        </h1>
+
+        <p className="mt-3 max-w-2xl text-muted-foreground">
+          Control whether active ReflectAI users can access AI assistance in
+          their journals.
+        </p>
+      </header>
+
+      <section className="max-w-2xl rounded-2xl border border-border bg-card p-6 shadow-sm">
+        <div className="flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="text-lg font-semibold">
+              Global AI assistance
+            </h2>
+
+            <p className="mt-1 text-sm text-muted-foreground">
+              {enabled
+                ? "AI assistance is currently available to all active users."
+                : "AI assistance is currently unavailable to users."}
+            </p>
+          </div>
+
+          <span
+            className={
+              enabled
+                ? "w-fit rounded-full bg-emerald-100 px-3 py-1 text-sm font-semibold text-emerald-800"
+                : "w-fit rounded-full bg-muted px-3 py-1 text-sm font-semibold text-muted-foreground"
+            }
+          >
+            {enabled ? "ON" : "OFF"}
+          </span>
+        </div>
+
+        <form action={setAiAssistanceEnabled} className="mt-6">
+          <input
+            type="hidden"
+            name="enabled"
+            value={enabled ? "false" : "true"}
+          />
+
+          <button
+            type="submit"
+            className={
+              enabled
+                ? "rounded-full border border-destructive px-5 py-3 text-sm font-semibold text-destructive transition hover:bg-destructive hover:text-destructive-foreground"
+                : "rounded-full bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground transition hover:opacity-90"
+            }
+          >
+            {enabled
+              ? "Turn AI assistance off"
+              : "Turn AI assistance on"}
+          </button>
+        </form>
+
+        <p className="mt-5 text-xs text-muted-foreground">
+          Last database update:{" "}
+          {new Date(settings.updated_at).toLocaleString("en-DK", {
+            dateStyle: "medium",
+            timeStyle: "short",
+            timeZone: "Europe/Copenhagen",
+          })}
+        </p>
+      </section>
+
+      <section className="max-w-2xl rounded-2xl border border-border bg-muted/30 p-6">
+        <h2 className="font-semibold">Access control</h2>
+
+        <ul className="mt-3 list-disc space-y-2 pl-5 text-sm text-muted-foreground">
+          <li>Only active administrators can open this page.</li>
+          <li>Only administrators can change the global setting.</li>
+          <li>
+            The AI endpoint must also check the setting before every Gemini
+            request.
+          </li>
+        </ul>
+
+        <p className="mt-4 text-sm text-muted-foreground">
+          Signed in as {profile.display_name ?? "Administrator"}.
+        </p>
+      </section>
+      <section className="rounded-2xl border border-border bg-card p-6 shadow-sm">
+        <div className="mb-6">
+          <h2 className="text-2xl font-semibold">
+            Registered Users
+          </h2>
+
+          <p className="mt-2 text-sm text-muted-foreground">
+            View registered ReflectAI users and their account status.
+          </p>
+        </div>
+
+        {!users || users.length === 0 ? (
+          <p className="text-muted-foreground">
+            No registered users found.
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="border-b border-border">
+                  <th className="px-4 py-3 font-semibold">
+                    Display Name
+                  </th>
+
+                  <th className="px-4 py-3 font-semibold">
+                    Email
+                  </th>
+
+                  <th className="px-4 py-3 font-semibold">
+                    Role
+                  </th>
+
+                  <th className="px-4 py-3 font-semibold">
+                    Status
+                  </th>
+                </tr>
+              </thead>
+
+              <tbody>
+                {users.map((user: {
+                  id: string;
+                  display_name: string | null;
+                  email: string;
+                  role: string;
+                  is_active: boolean;
+                }) => (
+                  <tr
+                    key={user.id}
+                    className="border-b border-border last:border-0"
+                  >
+                    <td className="px-4 py-4 font-medium">
+                      {user.display_name || "Unnamed User"}
+                    </td>
+
+                    <td className="px-4 py-4 text-muted-foreground">
+                      {user.email}
+                    </td>
+
+                    <td className="px-4 py-4 capitalize">
+                      {user.role}
+                    </td>
+
+                    <td className="px-4 py-4">
+                      <span
+                        className={
+                          user.is_active
+                            ? "rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-800"
+                            : "rounded-full bg-red-100 px-3 py-1 text-xs font-semibold text-red-800"
+                        }
+                      >
+                        {user.is_active ? "Active" : "Inactive"}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </div>
+
+  );
+}
+
+========== app/(app)/admin/users/page.tsx ==========
+import { connection } from "next/server";
+
+import { requireAdmin } from "@/lib/auth/require-user";
+import { createClient } from "@/lib/supabase/server";
+import {
+  UsersTable,
+  type AdminUser,
+} from "@/components/admin/users-table";
+
+type SearchParams = {
+  search?: string;
+  role?: string;
+  status?: string;
+  page?: string;
+};
+
+const PAGE_SIZE = 25;
+
+export default async function AdminUsersPage({
+  searchParams,
+}: {
+  searchParams: Promise<SearchParams>;
+}) {
+  await connection();
+  await requireAdmin();
+
+  const params = await searchParams;
+
+  const search =
+    typeof params.search === "string"
+      ? params.search.trim().slice(0, 200)
+      : "";
+
+  const role =
+    params.role === "admin" ||
+      params.role === "participant"
+      ? params.role
+      : "all";
+
+  const status =
+    params.status === "active" ||
+      params.status === "inactive"
+      ? params.status
+      : "all";
+
+  const requestedPage = Number(params.page ?? "1");
+
+  const page =
+    Number.isSafeInteger(requestedPage) &&
+      requestedPage >= 1 &&
+      requestedPage <= 1000000
+      ? requestedPage
+      : 1;
+
+  const supabase = await createClient();
+
+  const { data, error } = await supabase.rpc(
+    "admin_get_users_paginated",
+    {
+      p_search: search,
+      p_role: role,
+      p_status: status,
+      p_limit: PAGE_SIZE,
+      p_offset: (page - 1) * PAGE_SIZE,
+    }
+  );
+
+  if (error || !data || !Array.isArray(data.users)) {
+    console.error(
+      "Unable to load registered users:",
+      error?.message ?? "Invalid response"
+    );
+
+    throw new Error("Unable to load registered users.");
+  }
+
+  const users = data.users as AdminUser[];
+  const totalCount = Number(data.total_count);
+
+  return (
+    <main className="space-y-6">
+      <header>
+        <p className="text-sm font-semibold uppercase tracking-widest text-primary">
+          Administration
+        </p>
+
+        <h1 className="mt-2 font-serif text-4xl font-bold">
+          Registered Users
+        </h1>
+
+        <p className="mt-3 text-muted-foreground">
+          View registered users, journal counts,
+          and individual research history.
+        </p>
+      </header>
+
+      <UsersTable
+        users={users}
+        totalCount={totalCount}
+        page={page}
+        pageSize={PAGE_SIZE}
+        initialSearch={search}
+        initialRole={role}
+        initialStatus={status}
+      />
+    </main>
+  );
+}
+
+========== app/(app)/admin/users/[id]/journals/[journalId]/page.tsx ==========
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { connection } from "next/server";
+
+import { requireAdmin } from "@/lib/auth/require-user";
+import { createClient } from "@/lib/supabase/server";
+
+type Props = {
+  params: Promise<{
+    id: string;
+    journalId: string;
+  }>;
+};
+
+type Fragment = {
+  id: string;
+  sequence_no: number;
+  kind: string;
+  original_text: string | null;
+  media_path: string | null;
+  media_mime_type: string | null;
+  transcription: string | null;
+  ai_original_transcription: string | null;
+  ai_image_description: string | null;
+  ai_media_processed_at: string | null;
+  ai_media_model: string | null;
+  captured_at: string;
+  created_at: string;
+  deleted_at: string | null;
+  storage_deleted_at: string | null;
+  storage_deletion_error: string | null;
+};
+
+type AiInteraction = {
+  id: string;
+  suggestion_position: number | null;
+  regeneration_of: string | null;
+  decision: string;
+  user_original_content: string | null;
+  generated_content: string;
+  edited_content: string | null;
+  final_accepted_content: string | null;
+  acceptance_value: number | null;
+  levenshtein_distance: number | null;
+  normalized_levenshtein_distance: number | null;
+  ai_word_count: number | null;
+  final_word_count: number | null;
+  decision_time_ms: number | null;
+  model_provider: string | null;
+  model_name: string | null;
+  prompt_version_id: string;
+  requested_at: string;
+  responded_at: string | null;
+  decided_at: string | null;
+  invalidated_at: string | null;
+  invalidation_reason: string | null;
+  input_snapshot: unknown;
+};
+
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const BATCH_SIZE = 100;
+const SIGNED_URL_EXPIRY = 3600;
+
+function formatDate(value: string | null) {
+  if (!value) return "N/A";
+
+  return new Date(value).toLocaleString("en-GB", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: "UTC",
+  });
+}
+
+function formatPercentage(value: number | null) {
+  if (
+    value === null ||
+    !Number.isFinite(Number(value))
+  ) {
+    return "N/A";
+  }
+
+  return `${Number((Number(value) * 100).toFixed(2))}%`;
+}
+
+function formatDecision(value: string) {
+  switch (value) {
+    case "accepted":
+      return "Accepted";
+    case "edited_accepted":
+      return "Edited & accepted";
+    case "rejected":
+      return "Rejected";
+    case "pending":
+      return "Pending";
+    default:
+      return value;
+  }
+}
+
+function formatKind(value: string) {
+  switch (value) {
+    case "text":
+      return "Written moment";
+    case "image":
+      return "Image";
+    case "audio":
+      return "Audio recording";
+    default:
+      return value;
+  }
+}
+
+function Measurement({
+  label,
+  value,
+}: {
+  label: string;
+  value: string | number;
+}) {
+  return (
+    <div className="rounded-lg border border-border bg-card p-3">
+      <p className="text-xs text-muted-foreground">
+        {label}
+      </p>
+
+      <p className="mt-1 break-words font-semibold tabular-nums">
+        {value}
+      </p>
+    </div>
+  );
+}
+
+function ContentBlock({
+  title,
+  content,
+  sameAs,
+}: {
+  title: string;
+  content: string | null;
+  sameAs?: string;
+}) {
+  return (
+    <div className="space-y-2">
+      <h4 className="text-sm font-semibold">
+        {title}
+      </h4>
+
+      <div className="whitespace-pre-wrap wrap-break-word rounded-lg border border-border bg-background p-4 text-sm leading-7">
+        {sameAs
+          ? `Same as ${sameAs}.`
+          : content?.trim()
+            ? content
+            : "No written content available."}
+      </div>
+    </div>
+  );
+}
+
+export default async function AdminJournalDetailPage({
+  params,
+}: Props) {
+  await connection();
+  await requireAdmin();
+
+  const { id: userId, journalId } = await params;
+
+  if (
+    !UUID_PATTERN.test(userId) ||
+    !UUID_PATTERN.test(journalId)
+  ) {
+    notFound();
+  }
+
+  const supabase = await createClient();
+
+  // Load only the selected journal and its owner.
+  const [journalResult, profileResult] =
+    await Promise.all([
+      supabase
+        .from("journal_entries")
+        .select(`
+          id,
+          user_id,
+          title,
+          mode,
+          status,
+          study_day,
+          final_content,
+          created_at,
+          updated_at,
+          completed_at
+        `)
+        .eq("id", journalId)
+        .eq("user_id", userId)
+        .is("deleted_at", null)
+        .in("status", ["draft", "completed"])
+        .maybeSingle(),
+
+      supabase
+        .from("profiles")
+        .select("id, display_name")
+        .eq("id", userId)
+        .maybeSingle(),
+    ]);
+
+  if (journalResult.error || profileResult.error) {
+    console.error(
+      "Unable to load journal details:",
+      journalResult.error,
+      profileResult.error
+    );
+
+    throw new Error("Unable to load journal details.");
+  }
+
+  if (!journalResult.data || !profileResult.data) {
+    notFound();
+  }
+
+  const journal = journalResult.data;
+  const profile = profileResult.data;
+
+  const isAiJournal = journal.mode === "ai_assisted";
+
+  // Fetch complete fragment history in batches.
+  // Deleted fragments are intentionally included.
+  async function loadFragments(): Promise<Fragment[]> {
+    const fragments: Fragment[] = [];
+
+    for (let offset = 0; ; offset += BATCH_SIZE) {
+      const { data, error } = await supabase
+        .from("journal_fragments")
+        .select(`
+          id,
+          sequence_no,
+          kind,
+          original_text,
+          media_path,
+          media_mime_type,
+          transcription,
+          ai_original_transcription,
+          ai_image_description,
+          ai_media_processed_at,
+          ai_media_model,
+          captured_at,
+          created_at,
+          deleted_at,
+          storage_deleted_at,
+          storage_deletion_error
+        `)
+        .eq("journal_id", journalId)
+        .eq("user_id", userId)
+        .order("sequence_no", { ascending: true })
+        .order("id", { ascending: true })
+        .range(offset, offset + BATCH_SIZE - 1);
+
+      if (error) {
+        console.error(
+          "Unable to load journal fragments:",
+          error
+        );
+
+        throw new Error(
+          "Unable to load journal fragments."
+        );
+      }
+
+      const batch = (data ?? []) as Fragment[];
+
+      fragments.push(...batch);
+
+      if (batch.length < BATCH_SIZE) break;
+    }
+
+    return fragments;
+  }
+
+  // Fetch all AI suggestions, including invalidated ones.
+  async function loadInteractions(): Promise<
+    AiInteraction[]
+  > {
+    const interactions: AiInteraction[] = [];
+
+    for (let offset = 0; ; offset += BATCH_SIZE) {
+      const { data, error } = await supabase
+        .from("ai_interactions")
+        .select(`
+          id,
+          suggestion_position,
+          regeneration_of,
+          decision,
+          user_original_content,
+          generated_content,
+          edited_content,
+          final_accepted_content,
+          acceptance_value,
+          levenshtein_distance,
+          normalized_levenshtein_distance,
+          ai_word_count,
+          final_word_count,
+          decision_time_ms,
+          model_provider,
+          model_name,
+          prompt_version_id,
+          requested_at,
+          responded_at,
+          decided_at,
+          invalidated_at,
+          invalidation_reason,
+          input_snapshot
+        `)
+        .eq("journal_id", journalId)
+        .eq("user_id", userId)
+        .order("suggestion_position", {
+          ascending: false,
+          nullsFirst: false,
+        })
+        .order("requested_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(offset, offset + BATCH_SIZE - 1);
+
+      if (error) {
+        console.error(
+          "Unable to load AI history:",
+          error
+        );
+
+        throw new Error("Unable to load AI history.");
+      }
+
+      const batch = (data ?? []) as AiInteraction[];
+
+      interactions.push(...batch);
+
+      if (batch.length < BATCH_SIZE) break;
+    }
+
+    return interactions;
+  }
+
+  const [fragments, interactions] = await Promise.all([
+    loadFragments(),
+    loadInteractions(),
+  ]);
+
+  const activeFragments = fragments.filter(
+    (fragment) => fragment.deleted_at === null
+  );
+
+  const deletedFragments = fragments.filter(
+    (fragment) => fragment.deleted_at !== null
+  );
+
+  // Only sign active media belonging to this user
+  // and this journal.
+  const mediaPaths = [
+    ...new Set(
+      activeFragments
+        .filter(
+          (fragment) =>
+            fragment.kind === "image" ||
+            fragment.kind === "audio"
+        )
+        .map((fragment) => fragment.media_path)
+        .filter(
+          (path): path is string =>
+            typeof path === "string" &&
+            path.startsWith(
+              `${userId}/${journalId}/`
+            ) &&
+            !path.includes("..") &&
+            !path.includes("\\")
+        )
+    ),
+  ];
+
+  const signedUrls = new Map<string, string>();
+
+  // Sign media in batches instead of one request per file.
+  for (
+    let offset = 0;
+    offset < mediaPaths.length;
+    offset += BATCH_SIZE
+  ) {
+    const paths = mediaPaths.slice(
+      offset,
+      offset + BATCH_SIZE
+    );
+
+    const { data, error } = await supabase.storage
+      .from("journal-media")
+      .createSignedUrls(paths, SIGNED_URL_EXPIRY);
+
+    if (error) {
+      console.error(
+        "Unable to sign journal media:",
+        error
+      );
+
+      continue;
+    }
+
+    for (const item of data ?? []) {
+      if (
+        item.path &&
+        item.signedUrl &&
+        !item.error
+      ) {
+        signedUrls.set(item.path, item.signedUrl);
+      }
+    }
+  }
+
+  // Match the metric definitions used by the journal table.
+  const latestInteraction = interactions[0] ?? null;
+
+  const validInteractions = interactions.filter(
+    (interaction) =>
+      interaction.invalidated_at === null
+  );
+
+  const decidedInteractions = validInteractions.filter(
+    (interaction) =>
+      [
+        "accepted",
+        "edited_accepted",
+        "rejected",
+      ].includes(interaction.decision)
+  );
+
+  const rejectedInteractions =
+    decidedInteractions.filter(
+      (interaction) =>
+        interaction.decision === "rejected"
+    );
+
+  const invalidatedCount =
+    interactions.length - validInteractions.length;
+
+  const regenerationCount = validInteractions.filter(
+    (interaction) =>
+      interaction.regeneration_of !== null
+  ).length;
+
+  const rejectRate =
+    decidedInteractions.length > 0
+      ? rejectedInteractions.length /
+      decidedInteractions.length
+      : null;
+
+  const latestDecision = !isAiJournal
+    ? "N/A"
+    : !latestInteraction
+      ? "Not generated"
+      : latestInteraction.invalidated_at
+        ? "Invalidated"
+        : formatDecision(latestInteraction.decision);
+
+  const currentOriginal = activeFragments
+    .map((fragment) => fragment.original_text?.trim() ?? "")
+    .filter(Boolean)
+    .join("\n\n");
+
+  const chronologicalInteractions = [
+    ...interactions,
+  ].reverse();
+
+  const suggestionLabels = new Map(
+    chronologicalInteractions.map(
+      (interaction, index) => [
+        interaction.id,
+        interaction.suggestion_position ?? index + 1,
+      ]
+    )
+  );
+
+  return (
+    <main className="space-y-6">
+      <Link
+        href={`/admin/users/${userId}`}
+        className="inline-block text-sm font-medium text-primary hover:underline"
+      >
+        ← Back to user journals
+      </Link>
+
+      {/* Journal header */}
+      <header className="rounded-xl border border-border bg-card p-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0">
+            <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+              Journal research details
+            </p>
+
+            <h1 className="mt-2 wrap-break-word font-serif text-3xl font-bold">
+              {journal.title?.trim() ||
+                "Untitled Journal"}
+            </h1>
+
+            <Link
+              href={`/admin/users/${userId}`}
+              className="mt-2 inline-block text-sm text-primary hover:underline"
+            >
+              {profile.display_name || "Unnamed user"}
+            </Link>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <span className="rounded-full border border-border px-3 py-1 text-xs font-medium">
+              {isAiJournal
+                ? "AI-assisted"
+                : "Normal"}
+            </span>
+
+            <span
+              className={
+                journal.status === "completed"
+                  ? "rounded-full bg-emerald-100 px-3 py-1 text-xs font-medium text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
+                  : "rounded-full bg-muted px-3 py-1 text-xs font-medium"
+              }
+            >
+              {journal.status === "completed"
+                ? "Completed"
+                : "Draft"}
+            </span>
+          </div>
+        </div>
+
+        <div className="mt-5 grid gap-3 text-xs text-muted-foreground sm:grid-cols-2 lg:grid-cols-4">
+          <p>
+            Created: {formatDate(journal.created_at)}
+          </p>
+
+          <p>
+            Updated: {formatDate(journal.updated_at)}
+          </p>
+
+          <p>
+            Completed:{" "}
+            {formatDate(journal.completed_at)}
+          </p>
+
+          <p>
+            Study day: {journal.study_day ?? "N/A"}
+          </p>
+        </div>
+
+        <p className="mt-3 text-xs text-muted-foreground">
+          All timestamps are displayed in UTC.
+        </p>
+      </header>
+
+      {/* Research summary */}
+      <section className="space-y-3">
+        <h2 className="text-xl font-semibold">
+          Journal summary
+        </h2>
+
+        <div className="grid grid-cols-2 gap-3">
+          <Measurement
+            label="Reject rate"
+            value={
+              isAiJournal
+                ? formatPercentage(rejectRate)
+                : "N/A"
+            }
+          />
+
+          <Measurement
+            label="Reject count"
+            value={
+              isAiJournal
+                ? rejectedInteractions.length
+                : "N/A"
+            }
+          />
+        </div>
+
+        {isAiJournal && (
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+            <Measurement
+              label="Latest decision"
+              value={latestDecision}
+            />
+
+            <Measurement
+              label="Total suggestions"
+              value={interactions.length}
+            />
+
+            <Measurement
+              label="Valid decisions"
+              value={decidedInteractions.length}
+            />
+
+            <Measurement
+              label="Valid regenerations"
+              value={regenerationCount}
+            />
+
+            <Measurement
+              label="Invalidated suggestions"
+              value={invalidatedCount}
+            />
+          </div>
+        )}
+
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          {isAiJournal
+            ? "Acceptance and edit values are shown within each suggestion below. Rejection rate uses all valid decided suggestions. Invalidated suggestions remain in the history but are excluded from these measurements."
+            : "Normal journals do not have AI research measurements."}
+        </p>
+      </section>
+
+      {/* Original moments */}
+      <section className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-xl font-semibold">
+            Original moments
+          </h2>
+
+          <p className="text-sm text-muted-foreground">
+            {activeFragments.length} active ·{" "}
+            {deletedFragments.length} deleted
+          </p>
+        </div>
+
+        {activeFragments.length === 0 ? (
+          <p className="rounded-xl border border-border bg-card p-5 text-sm text-muted-foreground">
+            No active moments available.
+          </p>
+        ) : (
+          activeFragments.map((fragment, index) => {
+            const mediaUrl = fragment.media_path
+              ? signedUrls.get(fragment.media_path)
+              : undefined;
+
+            return (
+              <article
+                key={fragment.id}
+                className="space-y-4 rounded-xl border border-border bg-card p-5"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <h3 className="font-semibold">
+                      Moment {index + 1}
+                    </h3>
+
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {formatKind(fragment.kind)}
+                      {" · "}
+                      Sequence {fragment.sequence_no}
+                    </p>
+                  </div>
+
+                  <p className="text-xs text-muted-foreground">
+                    {formatDate(fragment.captured_at)}
+                  </p>
+                </div>
+
+                {fragment.kind === "text" && (
+                  <ContentBlock
+                    title="Participant writing"
+                    content={fragment.original_text}
+                  />
+                )}
+
+                {fragment.kind === "image" && (
+                  <div className="space-y-3">
+                    {mediaUrl ? (
+                      // Private, temporary Supabase URL.
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={mediaUrl}
+                        alt={`Journal moment ${index + 1}`}
+                        loading="lazy"
+                        referrerPolicy="no-referrer"
+                        className="max-h-96 max-w-full rounded-lg border border-border object-contain"
+                      />
+                    ) : (
+                      <p className="text-sm text-muted-foreground">
+                        Image unavailable.
+                      </p>
+                    )}
+
+                    {fragment.ai_image_description && (
+                      <ContentBlock
+                        title="AI image description"
+                        content={
+                          fragment.ai_image_description
+                        }
+                      />
+                    )}
+                  </div>
+                )}
+
+                {fragment.kind === "audio" && (
+                  <div className="space-y-4">
+                    {mediaUrl ? (
+                      <audio
+                        controls
+                        preload="none"
+                        className="w-full max-w-xl"
+                      >
+                        <source
+                          src={mediaUrl}
+                          type={
+                            fragment.media_mime_type ??
+                            undefined
+                          }
+                        />
+                        Your browser does not support
+                        audio playback.
+                      </audio>
+                    ) : (
+                      <p className="text-sm text-muted-foreground">
+                        Audio unavailable.
+                      </p>
+                    )}
+
+                    {fragment.ai_original_transcription && (
+                      <ContentBlock
+                        title="Original AI transcription"
+                        content={
+                          fragment.ai_original_transcription
+                        }
+                      />
+                    )}
+
+                    {fragment.transcription &&
+                      fragment.transcription !==
+                      fragment.ai_original_transcription && (
+                        <ContentBlock
+                          title="Current saved transcription"
+                          content={fragment.transcription}
+                        />
+                      )}
+
+                    {!fragment.transcription &&
+                      !fragment.ai_original_transcription && (
+                        <p className="text-xs text-muted-foreground">
+                          No transcription available.
+                        </p>
+                      )}
+                  </div>
+                )}
+
+                {fragment.kind !== "text" &&
+                  fragment.original_text?.trim() && (
+                    <ContentBlock
+                      title="Participant text"
+                      content={fragment.original_text}
+                    />
+                  )}
+
+                {fragment.ai_media_processed_at && (
+                  <div className="space-y-1 text-xs text-muted-foreground">
+                    <p>
+                      AI media model:{" "}
+                      {fragment.ai_media_model || "N/A"}
+                    </p>
+
+                    <p>
+                      Processed:{" "}
+                      {formatDate(
+                        fragment.ai_media_processed_at
+                      )}
+                    </p>
+                  </div>
+                )}
+              </article>
+            );
+          })
+        )}
+
+        {/* Deleted fragment metadata */}
+        {deletedFragments.length > 0 && (
+          <details className="rounded-xl border border-border bg-card">
+            <summary className="cursor-pointer p-4 text-sm font-semibold">
+              Deleted moments ({deletedFragments.length})
+            </summary>
+
+            <div className="space-y-3 border-t border-border p-4">
+              {deletedFragments.map((fragment) => (
+                <div
+                  key={fragment.id}
+                  className="space-y-2 rounded-lg border border-border p-3 text-sm"
+                >
+                  <p className="font-medium">
+                    Sequence {fragment.sequence_no}
+                    {" · "}
+                    {formatKind(fragment.kind)}
+                  </p>
+
+                  <p className="text-xs text-muted-foreground">
+                    Deleted:{" "}
+                    {formatDate(fragment.deleted_at)}
+                  </p>
+
+                  {(fragment.kind === "image" ||
+                    fragment.kind === "audio") && (
+                      <p className="text-xs text-muted-foreground">
+                        Storage status:{" "}
+                        {fragment.storage_deleted_at
+                          ? "Deletion confirmed"
+                          : "Deletion not confirmed"}
+                      </p>
+                    )}
+
+                  {fragment.storage_deletion_error && (
+                    <p className="text-xs text-red-600 dark:text-red-400">
+                      Storage cleanup requires attention.
+                    </p>
+                  )}
+                </div>
+              ))}
+
+              <p className="text-xs text-muted-foreground">
+                Deleted original media is not displayed.
+                Related historical AI data may still exist.
+              </p>
+            </div>
+          </details>
+        )}
+      </section>
+
+      {/* Complete AI interaction history */}
+      {(isAiJournal || interactions.length > 0) && (
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-xl font-semibold">
+              AI interaction history
+            </h2>
+
+            <p className="text-sm text-muted-foreground">
+              {interactions.length} suggestions
+            </p>
+          </div>
+
+          {interactions.length === 0 ? (
+            <p className="rounded-xl border border-border bg-card p-5 text-sm text-muted-foreground">
+              No AI suggestions have been generated.
+            </p>
+          ) : (
+            chronologicalInteractions.map(
+              (interaction, index) => (
+                <details
+                  key={interaction.id}
+                  open={
+                    interaction.id ===
+                    latestInteraction?.id
+                  }
+                  className="rounded-xl border border-border bg-card"
+                >
+                  <summary className="cursor-pointer p-5">
+                    <div className="inline-flex flex-wrap items-center gap-3">
+                      <span className="font-semibold">
+                        Suggestion{" "}
+                        {interaction.suggestion_position ??
+                          index + 1}
+                      </span>
+
+                      <span className="rounded-full bg-muted px-3 py-1 text-xs font-medium">
+                        {formatDecision(
+                          interaction.decision
+                        )}
+                      </span>
+
+                      {interaction.invalidated_at && (
+                        <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                          Invalidated
+                        </span>
+                      )}
+
+                      {interaction.id ===
+                        latestInteraction?.id && (
+                          <span className="text-xs text-muted-foreground">
+                            Latest suggestion
+                          </span>
+                        )}
+                    </div>
+                  </summary>
+
+                  <div className="space-y-5 border-t border-border p-5">
+                    {interaction.invalidated_at && (
+                      <div className="space-y-2 rounded-lg border border-amber-300 p-3 text-sm dark:border-amber-800">
+                        <p className="font-semibold">
+                          Excluded from current research
+                          measurements
+                        </p>
+
+                        <p>
+                          Invalidated:{" "}
+                          {formatDate(
+                            interaction.invalidated_at
+                          )}
+                        </p>
+
+                        <p>
+                          Reason:{" "}
+                          {interaction.invalidation_reason ||
+                            "Not recorded"}
+                        </p>
+                      </div>
+                    )}
+
+                    {interaction.regeneration_of && (
+                      <p className="text-sm text-muted-foreground">
+                        Regenerated from suggestion{" "}
+                        {suggestionLabels.get(
+                          interaction.regeneration_of
+                        ) ??
+                          interaction.regeneration_of}
+                        .
+                      </p>
+                    )}
+
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <Measurement
+                        label="AI provider"
+                        value={
+                          interaction.model_provider ||
+                          "N/A"
+                        }
+                      />
+
+                      <Measurement
+                        label="AI model"
+                        value={
+                          interaction.model_name || "N/A"
+                        }
+                      />
+                    </div>
+
+                    <ContentBlock
+                      title="Original participant writing at generation"
+                      sameAs={interaction.user_original_content && interaction.user_original_content === currentOriginal ? "the original moments above" : undefined}
+                      content={
+                        interaction.user_original_content
+                      }
+                    />
+
+                    <ContentBlock
+                      title="AI-generated suggestion"
+                      sameAs={interaction.generated_content === journal.final_content && journal.final_content?.trim() ? "the saved journal content below" : undefined}
+                      content={
+                        interaction.generated_content
+                      }
+                    />
+
+                    {interaction.edited_content !== null && (
+                      <ContentBlock
+                        title="Participant-edited version"
+                        sameAs={interaction.edited_content === journal.final_content && journal.final_content?.trim() ? "the saved journal content below" : interaction.edited_content === interaction.generated_content ? "the AI-generated suggestion above" : undefined}
+                        content={
+                          interaction.edited_content
+                        }
+                      />
+                    )}
+
+                    {interaction.final_accepted_content !==
+                      null && (
+                        <ContentBlock
+                          title="Final accepted version"
+                          sameAs={interaction.final_accepted_content === journal.final_content && journal.final_content?.trim() ? "the saved journal content below" : interaction.final_accepted_content === interaction.generated_content ? "the AI-generated suggestion above" : interaction.final_accepted_content === interaction.edited_content ? "the participant-edited version above" : undefined}
+                          content={
+                            interaction.final_accepted_content
+                          }
+                        />
+                      )}
+
+                    <div className="space-y-3">
+                      <h4 className="text-sm font-semibold">
+                        Recorded research measurements
+                      </h4>
+
+                      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+                        <Measurement
+                          label="Acceptance value"
+                          value={formatPercentage(
+                            interaction.acceptance_value
+                          )}
+                        />
+
+                        <Measurement
+                          label="Edit rate"
+                          value={formatPercentage(
+                            interaction.normalized_levenshtein_distance
+                          )}
+                        />
+
+                        <Measurement
+                          label="Levenshtein distance"
+                          value={
+                            interaction.levenshtein_distance ??
+                            "N/A"
+                          }
+                        />
+
+                        <Measurement
+                          label="AI word count"
+                          value={
+                            interaction.ai_word_count ??
+                            "N/A"
+                          }
+                        />
+
+                        <Measurement
+                          label="Final word count"
+                          value={
+                            interaction.final_word_count ??
+                            "N/A"
+                          }
+                        />
+
+                        <Measurement
+                          label="Decision time"
+                          value={
+                            interaction.decision_time_ms !==
+                              null
+                              ? `${(
+                                interaction.decision_time_ms /
+                                1000
+                              ).toFixed(2)} seconds`
+                              : "N/A"
+                          }
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid gap-2 text-xs text-muted-foreground sm:grid-cols-2">
+                      <p>
+                        Requested:{" "}
+                        {formatDate(
+                          interaction.requested_at
+                        )}
+                      </p>
+
+                      <p>
+                        Responded:{" "}
+                        {formatDate(
+                          interaction.responded_at
+                        )}
+                      </p>
+
+                      <p>
+                        Decided:{" "}
+                        {formatDate(
+                          interaction.decided_at
+                        )}
+                      </p>
+                    </div>
+
+                    {/* <details className="rounded-lg border border-border p-3">
+                      <summary className="cursor-pointer text-sm font-medium">
+                        Technical research data
+                      </summary>
+
+                      <div className="mt-3 space-y-3">
+                        <p className="break-all text-xs text-muted-foreground">
+                          Interaction ID:{" "}
+                          {interaction.id}
+                        </p>
+
+                        <p className="break-all text-xs text-muted-foreground">
+                          Prompt version ID:{" "}
+                          {interaction.prompt_version_id}
+                        </p>
+
+                        <p className="text-xs text-muted-foreground">
+                          Historical input snapshot.
+                          May contain retained derived
+                          content from deleted moments.
+                        </p>
+
+                        <pre className="max-h-96 overflow-auto whitespace-pre-wrap wrap-break-word rounded-lg bg-muted/40 p-3 text-xs">
+                          {JSON.stringify(
+                            interaction.input_snapshot,
+                            null,
+                            2
+                          )}
+                        </pre>
+                      </div>
+                    </details> */}
+                  </div>
+                </details>
+              )
+            )
+          )}
+        </section>
+      )}
+
+      {/* Final journal */}
+      <section className="space-y-3">
+        <h2 className="text-xl font-semibold">
+          {journal.status === "completed"
+            ? "Final journal"
+            : "Current draft content"}
+        </h2>
+
+        <div className="whitespace-pre-wrap wrap-break-word rounded-xl border border-border bg-card p-5 leading-8">
+          {journal.final_content?.trim()
+            ? journal.final_content
+            : "No written journal content available."}
+        </div>
+
+        {journal.completed_at && (
+          <p className="text-xs text-muted-foreground">
+            Completed: {formatDate(journal.completed_at)}
+          </p>
+        )}
+      </section>
+    </main>
+  );
+}

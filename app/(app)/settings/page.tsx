@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
 
@@ -5,7 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { SettingsForm } from "@/components/settings/settings-form";
 import { PageHeader } from "@/components/ui/stage2";
 
-export default async function SettingsPage() {
+async function SettingsContent() {
   await connection();
 
   const supabase = await createClient();
@@ -73,5 +74,22 @@ export default async function SettingsPage() {
         timezone={timezone}
       />
     </>
+  );
+}
+
+export default function SettingsPage() {
+  return (
+    <Suspense
+      fallback={
+        <div
+          role="status"
+          className="animate-pulse rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground"
+        >
+          Loading settings...
+        </div>
+      }
+    >
+      <SettingsContent  />
+    </Suspense>
   );
 }

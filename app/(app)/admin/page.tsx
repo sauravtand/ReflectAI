@@ -1,9 +1,10 @@
+import { Suspense } from "react";
 import { setAiAssistanceEnabled } from "@/app/(app)/admin/actions";
 import { requireAdmin } from "@/lib/auth/require-user";
 import { createClient } from "@/lib/supabase/server";
 import { connection } from "next/server";
 
-export default async function AdminPage() {
+async function AdminContent() {
   await connection();
   const { profile } = await requireAdmin();
   const supabase = await createClient();
@@ -207,5 +208,22 @@ export default async function AdminPage() {
       </section>
     </div>
 
+  );
+}
+
+export default function AdminPage() {
+  return (
+    <Suspense
+      fallback={
+        <div
+          role="status"
+          className="animate-pulse rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground"
+        >
+          Loading administration...
+        </div>
+      }
+    >
+      <AdminContent  />
+    </Suspense>
   );
 }
