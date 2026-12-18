@@ -14,8 +14,8 @@ const participantNav = [
 ] as const;
 
 const adminNav = [
-  ["/admin", "Admin"],
   ["/admin/users", "Users"],
+  ["/admin", "Admin"],
 ] as const;
 
 export function AppShell({

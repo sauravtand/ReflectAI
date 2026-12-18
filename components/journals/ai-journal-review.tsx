@@ -55,13 +55,17 @@ export function AiJournalReview({
   const [message, setMessage] = useState("");
 
   const [isPending, startTransition] = useTransition();
+  const [isGenerating, setIsGenerating] = useState(false);
+  const isBusy = isPending || isGenerating;
 
   function generateSuggestion(
     regenerationOf: string | null = null
   ) {
+    if (isBusy) return;
     setError("");
     setMessage("");
 
+    setIsGenerating(true);
     startTransition(async () => {
       try {
         const response = await fetch("/api/ai/journal", {
@@ -93,6 +97,8 @@ export function AiJournalReview({
         router.refresh();
       } catch {
         setError("Unable to connect to AI assistance.");
+      } finally {
+        setIsGenerating(false);
       }
     });
   }
@@ -100,7 +106,7 @@ export function AiJournalReview({
   function handleDecision(
     decision: "accepted" | "edited_accepted" | "rejected"
   ) {
-    if (!suggestion || invalidatedId) return;
+    if (isBusy || !suggestion || invalidatedId) return;
 
     setError("");
     setMessage("");
@@ -148,13 +154,14 @@ export function AiJournalReview({
   }
 
   function handleRegenerate() {
-    if (!suggestion || invalidatedId) return;
+    if (isBusy || !suggestion || invalidatedId) return;
 
     const previousId = suggestion.interactionId;
 
     setError("");
     setMessage("");
 
+    setIsGenerating(true);
     startTransition(async () => {
       try {
         // Voluntary regeneration records a rejection.
@@ -209,163 +216,79 @@ export function AiJournalReview({
         );
 
         router.refresh();
+      } finally {
+        setIsGenerating(false);
       }
     });
   }
 
   return (
-    <section className="space-y-6 rounded-xl border p-6">
+    <section className="space-y-5 rounded-xl border border-border p-4 sm:p-6" aria-busy={isBusy}>
       <div>
-        <h2 className="text-xl font-semibold">
-          AI Journal Assistance
-        </h2>
-
-        <p className="mt-2 text-sm text-muted-foreground">
-          Review an AI-generated version of your journal.
-          You remain in control of the final writing.
+        <h2 className="text-xl font-semibold">AI reflection</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Review your suggested reflection. Your original moments remain saved.
         </p>
       </div>
 
       {invalidatedId && (
-        <div
-          role="status"
-          className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200"
-        >
-          <h3 className="font-semibold">
-            AI Suggestion Needs Regeneration
-          </h3>
-
-          <p className="text-sm leading-6">
-            A media fragment was removed from your journal.
-            Your previous AI suggestion is no longer valid.
-            Generate a new suggestion using your remaining
-            journal fragments.
-          </p>
-
-          <p className="text-sm">
-            This does not count as a rejection of your
-            previous AI suggestion.
-          </p>
+        <div role="status" className="rounded-lg border border-amber-300 p-3 text-sm dark:border-amber-800">
+          A media moment was removed. Generate a new reflection using your remaining moments.
+          This does not count as a rejection.
         </div>
       )}
 
-      <div className="rounded-xl border p-4">
-        <h3 className="mb-3 font-semibold">
-          Your Original Writing
-        </h3>
-
-        <p className="whitespace-pre-wrap leading-7">
-          {originalContent}
-        </p>
-      </div>
-
-      {!suggestion && (
-        <button
-          type="button"
-          onClick={() =>
-            generateSuggestion(invalidatedId ?? rejectedId)
-          }
-          disabled={isPending}
-          className="rounded-full bg-green-800 px-6 py-3 font-semibold text-white disabled:opacity-50"
-        >
-          {isPending
-            ? "Generating..."
-            : invalidatedId
-              ? "Regenerate AI Suggestion"
-              : rejectedId
-                ? "Generate Another Suggestion"
-                : "Generate AI Journal"}
-        </button>
-      )}
-
-      {suggestion && !invalidatedId && (
-        <div className="space-y-5 rounded-xl border p-4">
-          <h3 className="font-semibold">
-            AI-Suggested Journal
-          </h3>
-
-          {isEditing ? (
-            <textarea
-              value={editedContent}
-              onChange={(event) =>
-                setEditedContent(event.target.value)
-              }
-              rows={10}
-              maxLength={12000}
-              disabled={isPending}
-              className="w-full rounded-xl border bg-background p-4 leading-7"
-            />
-          ) : (
-            <p className="whitespace-pre-wrap leading-7">
-              {suggestion.assistance}
-            </p>
-          )}
-
-          <div className="flex flex-wrap gap-3">
-            <button
-              type="button"
-              disabled={isPending}
-              onClick={() => handleDecision("accepted")}
-              className="rounded-full bg-green-800 px-5 py-2 text-white disabled:opacity-50"
-            >
-              Accept
-            </button>
-
-            {!isEditing ? (
-              <button
-                type="button"
-                disabled={isPending}
-                onClick={() => setIsEditing(true)}
-                className="rounded-full border px-5 py-2 disabled:opacity-50"
-              >
-                Edit
-              </button>
-            ) : (
-              <button
-                type="button"
-                  disabled={
-                    isPending || !editedContent.trim()
-                  }
-                onClick={() =>
-                  handleDecision("edited_accepted")
-                }
-                className="rounded-full border px-5 py-2 disabled:opacity-50"
-              >
-                Save Edited Version
-              </button>
-            )}
-
-            <button
-              type="button"
-              disabled={isPending}
-              onClick={() => handleDecision("rejected")}
-              className="rounded-full border px-5 py-2 disabled:opacity-50"
-            >
-              Reject
-            </button>
-
-            <button
-              type="button"
-              disabled={isPending}
-              onClick={handleRegenerate}
-              className="rounded-full border px-5 py-2 disabled:opacity-50"
-            >
-              Regenerate
-            </button>
+      {isGenerating && (
+        <div role="status" aria-live="polite" className="flex items-center gap-3 rounded-lg border border-border p-4">
+          <span aria-hidden="true" className="h-8 w-8 shrink-0 animate-spin rounded-full border-4 border-muted border-t-amber-800" />
+          <div>
+            <p className="font-medium">Generating your reflection...</p>
+            <p className="text-sm text-muted-foreground">Please keep this page open.</p>
           </div>
         </div>
       )}
 
-      {error && (
-        <p role="alert" className="text-sm text-red-600">
-          {error}
-        </p>
+      {!suggestion && !isGenerating && (
+        <button type="button" onClick={() => generateSuggestion(invalidatedId ?? rejectedId)} disabled={isBusy}
+          className="w-full rounded-full bg-amber-900 px-5 py-3 font-semibold text-white hover:bg-amber-950 disabled:opacity-50">
+          {isPending ? "Saving..." : invalidatedId ? "Regenerate reflection" : rejectedId ? "Generate another reflection" : "Generate reflection"}
+        </button>
       )}
 
-      {message && (
-        <p role="status" className="text-sm text-green-700">
-          {message}
-        </p>
+      {suggestion && !invalidatedId && !isGenerating && (
+        <div className="space-y-4">
+          {isEditing ? (
+            <textarea aria-label="Edit suggested reflection" value={editedContent}
+              onChange={(event) => setEditedContent(event.target.value)} rows={8} maxLength={12000} disabled={isBusy}
+              className="w-full resize-y rounded-lg border border-input bg-background p-3 leading-7" />
+          ) : (
+            <p className="whitespace-pre-wrap break-words leading-7">{suggestion.assistance}</p>
+          )}
+          {isEditing ? (
+            <div className="flex flex-wrap gap-2">
+              <button type="button" disabled={isBusy || !editedContent.trim()} onClick={() => handleDecision("edited_accepted")}
+                className="rounded-full bg-green-800 px-5 py-3 font-medium text-white disabled:opacity-50">Save edited version</button>
+              <button type="button" disabled={isBusy} onClick={() => { setEditedContent(suggestion.assistance); setIsEditing(false); }}
+                className="rounded-full border px-5 py-3 disabled:opacity-50">Cancel editing</button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+              <button type="button" disabled={isBusy} onClick={() => handleDecision("accepted")} className="rounded-full bg-green-800 px-5 py-3 text-white disabled:opacity-50">Accept</button>
+              <button type="button" disabled={isBusy} onClick={() => setIsEditing(true)} className="rounded-full border px-5 py-3 disabled:opacity-50">Edit</button>
+              <button type="button" disabled={isBusy} onClick={() => handleDecision("rejected")} className="rounded-full border px-5 py-3 disabled:opacity-50">Reject</button>
+              <button type="button" disabled={isBusy} onClick={handleRegenerate} className="rounded-full border px-5 py-3 disabled:opacity-50">Regenerate</button>
+            </div>
+          )}
+        </div>
+      )}
+      {isPending && !isGenerating && <p role="status" className="text-sm text-muted-foreground">Saving your choice...</p>}
+      {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+      {message && <p role="status" className="text-sm text-green-700">{message}</p>}
+      {originalContent.trim() && (
+        <details className="border-t border-border pt-3">
+          <summary className="cursor-pointer text-sm font-medium">Original writing</summary>
+          <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-7">{originalContent}</p>
+        </details>
       )}
     </section>
   );

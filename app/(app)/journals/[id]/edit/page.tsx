@@ -195,7 +195,7 @@ export default async function EditJournalPage({
     .join("|");
 
   return (
-    <main className="mx-auto max-w-3xl space-y-6 p-6">
+    <main className="mx-auto max-w-3xl space-y-4 px-4 py-6 sm:px-6">
       <div>
         <h1 className="text-3xl font-semibold">
           {journal.title || "Untitled Journal"}
@@ -207,124 +207,6 @@ export default async function EditJournalPage({
             : "Continue your journal"}
         </p>
       </div>
-
-      {/* Original active fragments */}
-      <section className="rounded-xl border p-6">
-        <h2 className="mb-4 text-xl font-semibold">
-          Your Original Fragments
-        </h2>
-
-        {!fragmentsWithMedia.length ? (
-          <p className="text-muted-foreground">
-            No fragments saved yet.
-          </p>
-        ) : (
-          <div className="space-y-4">
-              {fragmentsWithMedia.map((fragment) => (
-              <div
-                key={fragment.id}
-                  className="space-y-3 rounded-lg border p-4"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-sm font-medium text-muted-foreground">
-                      Fragment {fragment.displayNumber}
-                    </p>
-
-                    <span className="rounded-full bg-muted px-3 py-1 text-xs font-medium">
-                      {fragment.kind === "image"
-                        ? "Image"
-                        : fragment.kind === "audio"
-                          ? "Audio"
-                          : "Text"}
-                    </span>
-                  </div>
-
-                  {/* Text fragment */}
-                  {fragment.kind === "text" && (
-                    <p className="whitespace-pre-wrap leading-7">
-                      {fragment.original_text}
-                    </p>
-                  )}
-
-                  {/* Image fragment */}
-                  {fragment.kind === "image" && (
-                    <>
-                      {fragment.signedUrl ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={fragment.signedUrl}
-                          alt={`Journal image fragment ${fragment.displayNumber}`}
-                          className="max-h-[480px] w-full rounded-xl object-contain"
-                          loading="lazy"
-                          referrerPolicy="no-referrer"
-                        />
-                      ) : (
-                        <p className="text-sm text-muted-foreground">
-                          Unable to load this image.
-                        </p>
-                      )}
-                    </>
-                  )}
-
-                  {/* Audio fragment */}
-                  {fragment.kind === "audio" && (
-                    <>
-                      {fragment.signedUrl ? (
-                        <audio
-                          controls
-                          preload="metadata"
-                          src={fragment.signedUrl}
-                          className="w-full"
-                        >
-                          Your browser does not support audio playback.
-                        </audio>
-                      ) : (
-                        <p className="text-sm text-muted-foreground">
-                          Unable to load this audio recording.
-                        </p>
-                      )}
-
-                      {fragment.transcription && (
-                        <div className="rounded-lg bg-muted p-4">
-                          <h3 className="mb-2 text-sm font-semibold">
-                            Transcription
-                          </h3>
-
-                          <p className="whitespace-pre-wrap text-sm leading-7">
-                            {fragment.transcription}
-                          </p>
-                        </div>
-                      )}
-                    </>
-                  )}
-
-                  {/* Existing text associated with media */}
-                  {fragment.kind !== "text" &&
-                    fragment.original_text && (
-                    <p className="whitespace-pre-wrap leading-7">
-                      {fragment.original_text}
-                    </p>
-                    )}
-
-                  {/* Allow media deletion while the journal is a draft. */}
-                  {journal.status === "draft" &&
-                    (fragment.kind === "image" ||
-                      fragment.kind === "audio") && (
-                      <DeleteMediaFragmentButton
-                        journalId={id}
-                        fragmentId={fragment.id}
-                        kind={fragment.kind}
-                        sequenceNo={fragment.displayNumber}
-                        showAiWarning={
-                          journal.mode === "ai_assisted" && aiStarted
-                        }
-                      />
-                    )}
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
 
       {/* Retry incomplete storage deletion without displaying deleted media. */}
       {pendingStorageCleanup.length > 0 && (
@@ -412,32 +294,6 @@ export default async function EditJournalPage({
               />
             )}
 
-          {/* Valid AI suggestion awaiting decision */}
-          {journal.mode === "ai_assisted" &&
-            aiStarted &&
-            !aiInvalidated &&
-            !aiDecisionRecorded && (
-              <section className="space-y-4 rounded-xl border p-6">
-                <h2 className="text-xl font-semibold">
-                  AI Suggestion Pending
-                </h2>
-
-                <p className="text-sm text-muted-foreground">
-                  Your AI suggestion has been saved.
-                  Your original fragments remain unchanged.
-                </p>
-
-                <div className="whitespace-pre-wrap rounded-xl border p-4 leading-7">
-                  {latestAiInteraction?.generated_content}
-                </div>
-
-                <p className="text-sm text-muted-foreground">
-                  The pending suggestion must be reviewed
-                  before completing the journal.
-                </p>
-              </section>
-            )}
-
           {/* Valid AI decision already recorded */}
           {journal.mode === "ai_assisted" &&
             aiDecisionRecorded && (
@@ -504,6 +360,126 @@ export default async function EditJournalPage({
           </p>
         </section>
       )}
+      {/* Original active fragments */}
+      <details className="rounded-xl border p-4">
+        <summary className="cursor-pointer font-semibold">
+          Saved moments ({activeFragments.length})
+        </summary>
+        <div className="mt-4">
+
+          {!fragmentsWithMedia.length ? (
+            <p className="text-muted-foreground">
+              No fragments saved yet.
+            </p>
+          ) : (
+            <div className="space-y-4">
+              {fragmentsWithMedia.map((fragment) => (
+                <div
+                  key={fragment.id}
+                  className="space-y-3 rounded-lg border p-4"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-sm font-medium text-muted-foreground">
+                      Moment {fragment.displayNumber}
+                    </p>
+
+                    <span className="rounded-full bg-muted px-3 py-1 text-xs font-medium">
+                      {fragment.kind === "image"
+                        ? "Image"
+                        : fragment.kind === "audio"
+                          ? "Audio"
+                          : "Text"}
+                    </span>
+                  </div>
+
+                  {/* Text fragment */}
+                  {fragment.kind === "text" && (
+                    <p className="whitespace-pre-wrap leading-7">
+                      {fragment.original_text}
+                    </p>
+                  )}
+
+                  {/* Image fragment */}
+                  {fragment.kind === "image" && (
+                    <>
+                      {fragment.signedUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={fragment.signedUrl}
+                          alt={`Journal image fragment ${fragment.displayNumber}`}
+                          className="max-h-[240px] w-full rounded-xl object-contain"
+                          loading="lazy"
+                          referrerPolicy="no-referrer"
+                        />
+                      ) : (
+                        <p className="text-sm text-muted-foreground">
+                          Unable to load this image.
+                        </p>
+                      )}
+                    </>
+                  )}
+
+                  {/* Audio fragment */}
+                  {fragment.kind === "audio" && (
+                    <>
+                      {fragment.signedUrl ? (
+                        <audio
+                          controls
+                          preload="metadata"
+                          src={fragment.signedUrl}
+                          className="w-full"
+                        >
+                          Your browser does not support audio playback.
+                        </audio>
+                      ) : (
+                        <p className="text-sm text-muted-foreground">
+                          Unable to load this audio recording.
+                        </p>
+                      )}
+
+                      {fragment.transcription && (
+                        <div className="rounded-lg bg-muted p-4">
+                          <h3 className="mb-2 text-sm font-semibold">
+                            Transcription
+                          </h3>
+
+                          <p className="whitespace-pre-wrap text-sm leading-7">
+                            {fragment.transcription}
+                          </p>
+                        </div>
+                      )}
+                    </>
+                  )}
+
+                  {/* Existing text associated with media */}
+                  {fragment.kind !== "text" &&
+                    fragment.original_text && (
+                      <p className="whitespace-pre-wrap leading-7">
+                        {fragment.original_text}
+                      </p>
+                    )}
+
+                  {/* Allow media deletion while the journal is a draft. */}
+                  {journal.status === "draft" &&
+                    (fragment.kind === "image" ||
+                      fragment.kind === "audio") && (
+                      <DeleteMediaFragmentButton
+                        journalId={id}
+                        fragmentId={fragment.id}
+                        kind={fragment.kind}
+                        sequenceNo={fragment.displayNumber}
+                        showAiWarning={
+                          journal.mode === "ai_assisted" && aiStarted
+                        }
+                      />
+                    )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </details>
+
     </main>
   );
 }

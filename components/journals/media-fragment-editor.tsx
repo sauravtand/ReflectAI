@@ -22,6 +22,7 @@ export function MediaFragmentEditor({
   ensureJournalId,
   onBusyChange
 }: Props) {
+  const [choice, setChoice] = useState<MediaType | null>(null);
   const [mediaType, setMediaType] = useState<MediaType>("image");
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -57,12 +58,12 @@ export function MediaFragmentEditor({
     isProcessingRecording;
 
   useEffect(() => {
-    onBusyChange?.(controlsBusy);
+    onBusyChange?.(controlsBusy || Boolean(file));
 
     return () => {
       onBusyChange?.(false);
     };
-  }, [controlsBusy, onBusyChange]);
+  }, [controlsBusy, file, onBusyChange]);
 
   // Release preview URLs when replaced or removed.
   useEffect(() => {
@@ -475,7 +476,8 @@ export function MediaFragmentEditor({
       }
 
       clearPreview();
-      setSuccess("Media fragment saved successfully!");
+      setSuccess(mediaType === "image" ? "Photo added to your journal." : "Voice recording added to your journal.");
+      setChoice(null);
 
       onMediaSaved?.();
     } catch {
@@ -490,97 +492,39 @@ export function MediaFragmentEditor({
   }
 
   return (
-    <section className="space-y-5 rounded-xl border border-border p-6">
-      <div>
-        <h2 className="text-xl font-semibold">
-          Add Photo or Voice Fragment
-        </h2>
-
-        <p className="mt-2 text-sm text-muted-foreground">
-          Capture moments using your camera or microphone,
-          or upload an existing file.
-        </p>
-      </div>
-
-      <div className="flex flex-wrap gap-3">
-        <button
-          type="button"
-          onClick={startCamera}
-          disabled={controlsBusy}
-          className="rounded-full border px-5 py-3 disabled:opacity-50"
-        >
-          📷 Add Photo
-        </button>
-
-        <label
-          className={`rounded-full border px-5 py-3 ${controlsBusy
-            ? "cursor-not-allowed opacity-50"
-            : "cursor-pointer"
-            }`}
-        >
-          🖼️ Upload Image
-
-          <input
-            type="file"
-            accept="image/jpeg,image/png,image/webp"
-            className="hidden"
-            disabled={controlsBusy}
-            onChange={(event) => {
-              const selected = event.target.files?.[0];
-
-              if (selected) {
-                selectFile(selected, "image");
-              }
-
-              event.target.value = "";
-            }}
-          />
-        </label>
-
-        <label
-          className={`rounded-full border px-5 py-3 ${controlsBusy
-            ? "cursor-not-allowed opacity-50"
-            : "cursor-pointer"
-            }`}
-        >
-          🎵 Upload Audio
-
-          <input
-            type="file"
-            accept="audio/webm,audio/mp4,audio/mpeg,audio/wav,audio/ogg"
-            className="hidden"
-            disabled={controlsBusy}
-            onChange={(event) => {
-              const selected = event.target.files?.[0];
-
-              if (selected) {
-                selectFile(selected, "audio");
-              }
-
-              event.target.value = "";
-            }}
-          />
-        </label>
-
-        {!isRecording ? (
-          <button
-            type="button"
-            onClick={startRecording}
-            disabled={controlsBusy}
-            className="rounded-full bg-green-800 px-5 py-3 text-white disabled:opacity-50"
-          >
-            🎤 Record Voice
+    <section className="min-w-0 space-y-3">
+      {!file && !controlsBusy && (
+        <div className="grid grid-cols-2 gap-2">
+          {(["image", "audio"] as const).map((kind) => (
+            <button key={kind} type="button" aria-pressed={choice === kind}
+              onClick={() => { setChoice(choice === kind ? null : kind); setError(""); setSuccess(""); }}
+              className={`min-h-11 rounded-lg border px-3 py-2 text-center transition hover:bg-muted ${choice === kind ? "border-primary bg-muted" : "border-border"}`}>
+              <span className="block font-semibold">{kind === "image" ? "Add photo" : "Add voice"}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {choice && !file && !controlsBusy && (
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <button type="button" onClick={choice === "image" ? startCamera : startRecording}
+            className="min-h-11 rounded-xl bg-primary px-4 py-3 font-semibold text-primary-foreground">
+            {choice === "image" ? "Take photo" : "Record voice"}
           </button>
-        ) : (
-          <button
-            type="button"
-            onClick={stopRecording}
-            className="rounded-full bg-red-700 px-5 py-3 text-white"
-          >
-            Stop Recording
-          </button>
-        )}
-      </div>
+          <label className="relative flex min-h-11 cursor-pointer items-center justify-center rounded-xl border px-4 py-3 font-medium focus-within:ring-2 focus-within:ring-primary">
+            {choice === "image" ? "Upload photo" : "Upload audio"}
+            <input type="file" className="sr-only" aria-label={choice === "image" ? "Upload photo" : "Upload audio"}
+              accept={choice === "image" ? "image/jpeg,image/png,image/webp" : "audio/webm,audio/mp4,audio/mpeg,audio/wav,audio/ogg"}
+              onChange={(event) => {
+                const selected = event.target.files?.[0];
+                if (selected) selectFile(selected, choice);
+                event.target.value = "";
+              }} />
+          </label>
+        </div>
+      )}
+      {isRecording && (
+        <button type="button" onClick={stopRecording} className="min-h-11 w-full rounded-xl bg-red-700 px-5 py-3 font-semibold text-white sm:w-auto">Stop recording</button>
+      )}
 
       {isStartingDevice && (
         <p role="status" className="text-sm text-muted-foreground">
@@ -609,7 +553,7 @@ export function MediaFragmentEditor({
               type="button"
               onClick={capturePhoto}
               disabled={!isCameraReady || isCapturing}
-              className="rounded-full bg-green-800 px-5 py-3 font-semibold text-white disabled:opacity-50"
+              className="rounded-xl bg-primary px-5 py-3 font-semibold text-primary-foreground disabled:opacity-50"
             >
               {isCapturing ? "Capturing..." : "Capture Photo"}
             </button>
@@ -618,7 +562,7 @@ export function MediaFragmentEditor({
               type="button"
               onClick={closeCamera}
               disabled={isCapturing}
-              className="rounded-full border px-5 py-3 disabled:opacity-50"
+              className="min-h-11 rounded-xl border px-5 py-3 disabled:opacity-50"
             >
               Cancel Camera
             </button>
@@ -655,13 +599,13 @@ export function MediaFragmentEditor({
               width={600}
               height={400}
               unoptimized
-              className="max-h-72 w-auto rounded-lg object-contain"
+              className="max-h-72 max-w-full w-auto rounded-lg object-contain"
             />
           ) : (
             <audio
               src={previewUrl}
               controls
-              className="w-full"
+                className="w-full min-w-0 max-w-full"
             />
           )}
 
@@ -671,7 +615,7 @@ export function MediaFragmentEditor({
                 type="button"
                 onClick={startCamera}
                 disabled={controlsBusy}
-                className="rounded-full border px-4 py-2 text-sm font-medium disabled:opacity-50"
+                className="min-h-11 rounded-xl border px-4 py-2 text-sm font-medium disabled:opacity-50"
               >
                 Retake Photo
               </button>
@@ -681,7 +625,7 @@ export function MediaFragmentEditor({
               type="button"
               onClick={clearPreview}
               disabled={controlsBusy}
-              className="px-2 text-sm text-red-600 disabled:opacity-50"
+              className="min-h-11 px-3 text-sm text-red-600 disabled:opacity-50"
             >
               Remove
             </button>
@@ -701,14 +645,15 @@ export function MediaFragmentEditor({
         </p>
       )}
 
-      <button
-        type="button"
-        onClick={handleUseMedia}
-        disabled={!file || controlsBusy}
-        className="rounded-full bg-green-800 px-6 py-3 font-semibold text-white disabled:opacity-50"
-      >
-        {isUploading ? "Saving..." : "Save Media Fragment"}
-      </button>
+      {file && !isCameraOpen && (
+        <div className="space-y-2">
+          <p className="text-sm text-muted-foreground">Preview only. Add it to your journal before continuing, or discard it.</p>
+          <button type="button" onClick={handleUseMedia} disabled={controlsBusy}
+            className="min-h-11 w-full rounded-xl bg-primary px-6 py-3 font-semibold text-primary-foreground disabled:opacity-50 sm:w-auto">
+            {isUploading ? "Adding..." : "Add to journal"}
+          </button>
+        </div>
+      )}
     </section>
   );
 }

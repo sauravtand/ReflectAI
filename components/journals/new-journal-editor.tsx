@@ -39,6 +39,7 @@ export function NewJournalEditor({
   const router = useRouter();
 
   const [title, setTitle] = useState("");
+  const [reviewRequested, setReviewRequested] = useState(false);
 
   const [fragments, setFragments] = useState<Fragment[]>([
     {
@@ -86,6 +87,7 @@ export function NewJournalEditor({
   const fragmentsLocked = journalMode === "ai_assisted" || aiDecisionRecorded;
 
   const showTraditionalFinalEditor =
+    reviewRequested &&
     !aiEnabled &&
     journalMode === "traditional" &&
     journalId !== null &&
@@ -99,6 +101,7 @@ export function NewJournalEditor({
 
   function resetJournalEditor() {
     setTitle("");
+    setReviewRequested(false);
 
     setFragments([
       {
@@ -263,7 +266,7 @@ export function NewJournalEditor({
     });
   }
 
-  function handleSaveDraft() {
+  function handleSaveDraft(continueToReview = false) {
     if (fragmentsLocked || isSaving || mediaBusy) return;
 
     clearMessages();
@@ -302,6 +305,7 @@ export function NewJournalEditor({
           previous === 0 ? 1 : previous
         );
 
+        if (continueToReview) setReviewRequested(true);
         setSaveMessage("Draft saved successfully.");
       } catch {
         setSaveError("Unable to save your journal.");
@@ -418,12 +422,20 @@ export function NewJournalEditor({
 
   return (
     <>
+      <div className="mx-auto mb-5 max-w-3xl">
+        <nav aria-label="Journal progress" className="grid grid-cols-3 gap-2 text-sm">
+          {["Capture", "Review", "Finish"].map((label, index) => {
+            const step = aiDecisionRecorded ? 2 : fragmentsLocked || showTraditionalFinalEditor ? 1 : 0;
+            return <div key={label} aria-current={step === index ? "step" : undefined} className={`border-b-2 pb-3 ${step === index ? "border-primary font-semibold text-primary" : "border-border text-muted-foreground"}`}>{index + 1}. {label}</div>;
+          })}
+        </nav>
+      </div>
       <Card className="mx-auto max-w-3xl">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Badge>
-            {journalMode === "ai_assisted"
+            {aiEnabled || journalMode === "ai_assisted"
               ? "AI-assisted journal"
-              : "Normal journal"}
+              : "Traditional journal"}
           </Badge>
 
           <span className="text-sm text-muted-foreground">
@@ -437,11 +449,14 @@ export function NewJournalEditor({
           </span>
         </div>
 
+        <p className="mt-4 text-sm leading-6 text-muted-foreground">
+          {aiEnabled ? "Capture your day. Review the AI reflection before finishing. Your originals are kept separately." : "Write, add photos or record your voice, then review your journal before finishing."}
+        </p>
         <label
           htmlFor="journal-title"
-          className="sr-only"
+          className="mt-6 block text-sm font-medium"
         >
-          Journal title
+          Journal title (optional)
         </label>
 
         <input
@@ -454,46 +469,59 @@ export function NewJournalEditor({
             setHasUnsavedChanges(true);
             clearMessages();
           }}
-          className="mt-6 w-full bg-transparent font-serif text-3xl font-semibold outline-none placeholder:text-muted-foreground disabled:opacity-70"
+          className="mt-2 w-full rounded-lg border border-input bg-transparent p-3 text-lg focus-visible:outline-primary disabled:opacity-70"
           placeholder="Give this moment a title..."
           maxLength={240}
         />
 
-        <div className="mt-5 space-y-4">
+        <div id="journal-writing" className="mt-5 scroll-mt-24 space-y-4">
           <h3 className="text-lg font-semibold">
-            Journal Fragments
+            Your thoughts
           </h3>
 
           {fragments.map((fragment, index) => (
-            <div
-              key={fragment.id}
-              className="rounded-xl border border-input p-4"
-            >
-              <p className="mb-2 text-sm text-muted-foreground">
-                Fragment {index + 1}
-              </p>
+            <div key={fragment.id} className="space-y-3">
+              <div
+                className="rounded-xl border border-input p-4"
+              >
+                <p className="mb-2 text-sm text-muted-foreground">
+                  Thought {index + 1}
+                </p>
 
-              <textarea
-                value={fragment.text}
-                disabled={fragmentsLocked || isSaving || mediaBusy}
-                onChange={(event) => {
-                  setFragments((previous) =>
-                    previous.map((item, i) =>
-                      i === index
-                        ? {
-                          ...item,
-                          text: event.target.value,
-                        }
-                        : item
-                    )
-                  );
+                <textarea
+                  value={fragment.text}
+                  disabled={fragmentsLocked || isSaving || mediaBusy}
+                  onChange={(event) => {
+                    setFragments((previous) =>
+                      previous.map((item, i) =>
+                        i === index
+                          ? {
+                            ...item,
+                            text: event.target.value,
+                          }
+                          : item
+                      )
+                    );
 
-                  setHasUnsavedChanges(true);
-                  clearMessages();
-                }}
-                className="min-h-24 w-full resize-y rounded-lg border border-input p-3 disabled:opacity-70"
-                placeholder="Write a thought, event, feeling, or observation..."
-              />
+                    setHasUnsavedChanges(true);
+                    clearMessages();
+                  }}
+                  className="min-h-28 w-full text-base resize-y rounded-lg border border-input p-3 disabled:opacity-70"
+                  placeholder="Write a thought, event, feeling, or observation..."
+                />
+              </div>
+              {index === 0 && (
+                <>
+                  {!fragmentsLocked && (
+                    <fieldset disabled={isSaving} id="journal-media-capture" className="min-w-0">
+                      <MediaFragmentEditor journalId={journalId} sequenceNo={1}
+                        ensureJournalId={ensureMediaJournalId}
+                        onMediaSaved={() => { void refreshMedia(); }}
+                        onBusyChange={setMediaBusy} />
+                    </fieldset>
+                  )}
+                </>
+              )}
             </div>
           ))}
 
@@ -515,29 +543,23 @@ export function NewJournalEditor({
             }}
             className="rounded-full border border-border px-4 py-2 font-semibold disabled:cursor-not-allowed disabled:opacity-50"
           >
-            + Add Fragment
+            + Add another thought
           </button>
         </div>
 
         {media.length > 0 && (
-          <div className="mt-6 space-y-4">
-            <h3 className="font-semibold">Saved media fragments</h3>
-            {media.map((item) => (
-              <div key={item.id} className="rounded-xl border p-4">
-                {item.url ? item.kind === "image" ? (
-                  <Image src={item.url} alt="Journal photo" width={600} height={400} unoptimized className="max-h-72 w-auto object-contain" />
-                ) : <audio src={item.url} controls className="w-full" /> : <p>Media preview unavailable.</p>}
-              </div>
-            ))}
-          </div>
-        )}
-        {!fragmentsLocked && (
-          <fieldset disabled={isSaving} className="mt-6 min-w-0">
-            <MediaFragmentEditor journalId={journalId} sequenceNo={1}
-              ensureJournalId={ensureMediaJournalId}
-              onMediaSaved={() => { void refreshMedia(); }}
-              onBusyChange={setMediaBusy} />
-          </fieldset>
+          <details className="mt-6 rounded-xl border border-border p-3">
+            <summary className="min-h-11 cursor-pointer py-3 font-semibold">Saved photos and recordings ({media.length})</summary>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {media.map((item) => (
+                <div key={item.id} className="rounded-xl border p-4">
+                  {item.url ? item.kind === "image" ? (
+                    <Image src={item.url} alt="Journal photo" width={600} height={400} unoptimized className="max-h-48 max-w-full w-auto rounded-lg object-contain" />
+                  ) : <audio src={item.url} controls className="w-full" /> : <p>Media preview unavailable.</p>}
+                </div>
+              ))}
+            </div>
+          </details>
         )}
         {saveError && (
           <div
@@ -557,7 +579,15 @@ export function NewJournalEditor({
           </div>
         )}
 
-        <div className="mt-4 flex flex-wrap justify-end gap-3">
+        {!fragmentsLocked && (
+          <button type="button" disabled={isSaving || mediaBusy} onClick={() => {
+            clearMessages();
+            if (!validateContent()) return;
+            if (aiEnabled) setShowAiModal(true);
+            else handleSaveDraft(true);
+          }} className="min-h-11 w-full rounded-lg bg-primary px-4 font-semibold text-primary-foreground disabled:opacity-50 ">{isSaving ? "Preparing..." : "Continue to reflection"}</button>
+        )}
+        <div className="mt-3 flex flex-wrap justify-center gap-3">
           <Link
             href="/journals"
             className="rounded-full border border-border px-5 py-3 font-semibold"
@@ -567,27 +597,13 @@ export function NewJournalEditor({
 
           <button
             type="button"
-            onClick={handleSaveDraft}
+            onClick={() => handleSaveDraft()}
             disabled={isSaving || fragmentsLocked || mediaBusy}
             className="rounded-full border border-border px-5 py-3 font-semibold transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
           >
             {isSaving ? "Saving..." : "Save draft"}
           </button>
 
-          {journalMode === "ai_assisted" && (
-            <button
-              type="button"
-              onClick={() => setShowFinishModal(true)}
-              disabled={
-                isSaving ||
-                !journalId ||
-                !aiDecisionRecorded
-              }
-              className="rounded-full bg-primary px-5 py-3 font-semibold text-primary-foreground transition disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {isSaving ? "Finishing..." : "Finish entry"}
-            </button>
-          )}
         </div>
       </Card>
 
@@ -607,54 +623,20 @@ export function NewJournalEditor({
           <button type="button" onClick={() => setShowFinishModal(true)} className="rounded-full bg-primary px-5 py-3 font-semibold text-primary-foreground">Finish entry</button>
         </Card>
       )}
-      {/* AI assistance is shown only when enabled */}
-      {aiEnabled &&
-        (journalMode === "ai_assisted" && journalId ? (
-          <div className="mx-auto mt-6 max-w-3xl">
-          <AiJournalAssistant
-            journalId={journalId}
-            title={title}
-            content={combinedContent}
-            autoGenerate={autoGenerateAi}
-            onFinalContent={handleFinalContent}
-          />
-          </div>
-        ) : (
-          <Card className="mx-auto mt-6 max-w-3xl border-amber-300 bg-amber-50">
-            <Badge tone="gold">
-              AI-assisted journaling
-            </Badge>
-
-            <h2 className="mt-4 font-serif text-2xl font-semibold text-amber-950">
-              Create a first-person reflection
-            </h2>
-
-            <p className="mt-2 text-sm leading-6 text-amber-900">
-              Your original text, photos, and audio will be
-              preserved separately. Gemini will analyse your
-              photos, transcribe your audio, and combine your
-              fragments into a first-person reflection for
-              you to review, edit, accept, or reject.
-            </p>
-
-            <button
-              type="button"
-              onClick={() => {
-                clearMessages();
-
-                if (!validateContent()) return;
-
-                setShowAiModal(true);
-              }}
-              disabled={isSaving || mediaBusy}
-              className="mt-5 rounded-full bg-amber-900 px-5 py-3 font-semibold text-white transition hover:bg-amber-950 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {isSaving
-                ? "Preparing AI journal..."
-                : "Start AI assistance"}
-            </button>
-          </Card>
-        ))}
+      {aiEnabled && journalMode === "ai_assisted" && journalId && (
+        <div className="mx-auto mt-6 max-w-3xl space-y-4">
+          <AiJournalAssistant journalId={journalId} title={title} content={combinedContent}
+            autoGenerate={autoGenerateAi} onFinalContent={handleFinalContent} />
+          {aiDecisionRecorded && (
+            <Card>
+              <button type="button" onClick={() => setShowFinishModal(true)} disabled={isSaving}
+                className="w-full rounded-full bg-primary px-5 py-3 font-semibold text-primary-foreground disabled:opacity-50">
+                {isSaving ? "Finishing..." : "Finish journal"}
+              </button>
+            </Card>
+          )}
+        </div>
+      )}
 
       <FinishJournalModal
         open={showFinishModal}
