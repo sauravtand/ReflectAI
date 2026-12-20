@@ -10,6 +10,7 @@ import {
   Users,
   ShieldCheck,
   Plus,
+  LogOut
 } from "lucide-react";
 
 import { logout } from "@/app/auth/actions";
@@ -135,7 +136,7 @@ export function AppShell({
         </div>
       </aside>
 
-      {/* Mobile header */}
+      {/* Mobile header
       <header className="sticky top-0 z-30 flex items-center justify-between border-b border-border bg-background/95 px-4 py-3 backdrop-blur lg:hidden">
         <Link
           href="/dashboard"
@@ -151,6 +152,36 @@ export function AppShell({
           <Plus className="size-4" aria-hidden="true" />
           New entry
         </Link>
+      </header> */}
+      {/* Mobile header */}
+      <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-border bg-background/95 px-4 py-3 backdrop-blur lg:hidden">
+        <Link
+          href="/dashboard"
+          className="font-serif text-xl font-bold"
+        >
+          ReflectAI
+        </Link>
+
+        <div className="flex items-center gap-2">
+          <Link
+            href="/journals/new"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground"
+          >
+            <Plus className="size-4" aria-hidden="true" />
+            New entry
+          </Link>
+
+          <form action={logout}>
+            <button
+              type="submit"
+              aria-label="Log out"
+              title="Log out"
+              className="flex size-11 items-center justify-center rounded-full border border-border bg-card text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              <LogOut className="size-5" aria-hidden="true" />
+            </button>
+          </form>
+        </div>
       </header>
 
       {/* Main content */}
