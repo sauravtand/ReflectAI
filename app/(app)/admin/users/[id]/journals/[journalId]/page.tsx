@@ -136,11 +136,9 @@ function Measurement({
 function ContentBlock({
   title,
   content,
-  sameAs,
 }: {
   title: string;
   content: string | null;
-  sameAs?: string;
 }) {
   return (
     <div className="space-y-2">
@@ -149,9 +147,7 @@ function ContentBlock({
       </h4>
 
       <div className="whitespace-pre-wrap wrap-break-word rounded-lg border border-border bg-background p-4 text-sm leading-7">
-        {sameAs
-          ? `Same as ${sameAs}.`
-          : content?.trim()
+        {content?.trim()
             ? content
             : "No written content available."}
       </div>
@@ -459,10 +455,6 @@ async function AdminJournalDetailContent({
         ? "Invalidated"
         : formatDecision(latestInteraction.decision);
 
-  const currentOriginal = activeFragments
-    .map((fragment) => fragment.original_text?.trim() ?? "")
-    .filter(Boolean)
-    .join("\n\n");
 
   const chronologicalInteractions = [
     ...interactions,
@@ -936,7 +928,6 @@ async function AdminJournalDetailContent({
 
                     <ContentBlock
                       title="Original participant writing at generation"
-                      sameAs={interaction.user_original_content && interaction.user_original_content === currentOriginal ? "the original moments above" : undefined}
                       content={
                         interaction.user_original_content
                       }
@@ -944,7 +935,6 @@ async function AdminJournalDetailContent({
 
                     <ContentBlock
                       title="AI-generated suggestion"
-                      sameAs={interaction.generated_content === journal.final_content && journal.final_content?.trim() ? "the saved journal content below" : undefined}
                       content={
                         interaction.generated_content
                       }
@@ -953,7 +943,6 @@ async function AdminJournalDetailContent({
                     {interaction.edited_content !== null && (
                       <ContentBlock
                         title="Participant-edited version"
-                        sameAs={interaction.edited_content === journal.final_content && journal.final_content?.trim() ? "the saved journal content below" : interaction.edited_content === interaction.generated_content ? "the AI-generated suggestion above" : undefined}
                         content={
                           interaction.edited_content
                         }
@@ -964,7 +953,6 @@ async function AdminJournalDetailContent({
                       null && (
                         <ContentBlock
                           title="Final accepted version"
-                          sameAs={interaction.final_accepted_content === journal.final_content && journal.final_content?.trim() ? "the saved journal content below" : interaction.final_accepted_content === interaction.generated_content ? "the AI-generated suggestion above" : interaction.final_accepted_content === interaction.edited_content ? "the participant-edited version above" : undefined}
                           content={
                             interaction.final_accepted_content
                           }
