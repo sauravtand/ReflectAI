@@ -1,21 +1,54 @@
+
 "use client";
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import {
+  House,
+  BookOpen,
+  Settings,
+  Users,
+  ShieldCheck,
+  Plus,
+} from "lucide-react";
 
 import { logout } from "@/app/auth/actions";
 import { cn } from "@/lib/utils";
 
 const participantNav = [
-  ["/dashboard", "Overview"],
-  ["/journals", "Journal history"],
-  // ["/research", "Research"],
-  ["/settings", "Settings"],
+  {
+    href: "/dashboard",
+    label: "Overview",
+    mobileLabel: "Home",
+    icon: House,
+  },
+  {
+    href: "/journals",
+    label: "Journal history",
+    mobileLabel: "Journals",
+    icon: BookOpen,
+  },
+  {
+    href: "/settings",
+    label: "Settings",
+    mobileLabel: "Settings",
+    icon: Settings,
+  },
 ] as const;
 
 const adminNav = [
-  ["/admin/users", "Users"],
-  ["/admin", "Admin"],
+  {
+    href: "/admin/users",
+    label: "Users",
+    mobileLabel: "Users",
+    icon: Users,
+  },
+  {
+    href: "/admin",
+    label: "Admin",
+    mobileLabel: "Admin",
+    icon: ShieldCheck,
+  },
 ] as const;
 
 export function AppShell({
@@ -62,7 +95,7 @@ export function AppShell({
           aria-label="Main navigation"
           className="mt-10 space-y-1"
         >
-          {nav.map(([href, label]) => {
+          {nav.map(({ href, label }) => {
             const isActive = isActiveLink(href);
 
             return (
@@ -113,15 +146,16 @@ export function AppShell({
 
         <Link
           href="/journals/new"
-          className="rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"
         >
+          <Plus className="size-4" aria-hidden="true" />
           New entry
         </Link>
       </header>
 
       {/* Main content */}
-      <main className="pb-24 lg:ml-64">
-        <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-10 lg:py-12">
+      <main className="pb-[calc(6rem+env(safe-area-inset-bottom))] lg:ml-64 lg:pb-24">
+        <div className="mx-auto max-w-6xl px-4 py-5 sm:px-6 sm:py-8 lg:px-10 lg:py-12">
           {children}
         </div>
       </main>
@@ -129,10 +163,15 @@ export function AppShell({
       {/* Mobile navigation */}
       <nav
         aria-label="Mobile navigation"
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card p-2 lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card px-2 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] lg:hidden"
       >
-        <div className="flex gap-1 overflow-x-auto">
-          {nav.map(([href, label]) => {
+        <div
+          className={cn(
+            "mx-auto grid max-w-lg gap-1",
+            isAdmin ? "grid-cols-5" : "grid-cols-3"
+          )}
+        >
+          {nav.map(({ href, mobileLabel, icon: Icon }) => {
             const isActive = isActiveLink(href);
 
             return (
@@ -141,13 +180,20 @@ export function AppShell({
                 href={href}
                 aria-current={isActive ? "page" : undefined}
                 className={cn(
-                  "min-w-0 flex-1 whitespace-nowrap rounded-lg px-2 py-3 text-center text-xs",
+                  "flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-center text-xs font-medium transition-colors",
+                  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
                   isActive
-                    ? "bg-primary/10 font-semibold text-primary"
-                    : "text-muted-foreground"
+                    ? "bg-primary font-semibold text-primary-foreground"
+                    : "bg-muted/50 text-muted-foreground hover:bg-muted hover:text-foreground"
                 )}
               >
-                {label}
+                <Icon
+                  className="size-5 shrink-0"
+                  strokeWidth={isActive ? 2.4 : 1.8}
+                  aria-hidden="true"
+                />
+
+                <span>{mobileLabel}</span>
               </Link>
             );
           })}

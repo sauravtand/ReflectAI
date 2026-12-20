@@ -38,15 +38,15 @@ export default function DashboardPage() {
 
 function DashboardLoading() {
   return (
-    <main className="space-y-8" aria-busy="true" aria-label="Loading dashboard">
+    <main className="space-y-5 sm:space-y-8" aria-busy="true" aria-label="Loading dashboard">
       <div className="space-y-3">
         <div className="h-4 w-40 animate-pulse rounded bg-muted" />
         <div className="h-9 w-64 max-w-full animate-pulse rounded bg-muted" />
       </div>
-      <div className="h-40 animate-pulse rounded-xl bg-muted" />
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="hidden h-40 animate-pulse rounded-xl bg-muted sm:block" />
+      <div className="grid grid-cols-3 gap-2 sm:grid-cols-2 sm:gap-4 lg:grid-cols-5">
         {Array.from({ length: 5 }, (_, index) => (
-          <div key={index} className="h-24 animate-pulse rounded-xl bg-muted" />
+          <div key={index} className="h-12 animate-pulse rounded-xl bg-muted sm:h-24" />
         ))}
       </div>
       <p className="sr-only">Loading dashboard...</p>
@@ -192,7 +192,7 @@ async function DashboardContent() {
   ];
 
   return (
-    <main className="space-y-8">
+    <main className="space-y-5 sm:space-y-8">
       {/* Welcome */}
       <PageHeader
         eyebrow={today}
@@ -206,7 +206,7 @@ async function DashboardContent() {
       />
 
       {/* Today's journal */}
-      <Card>
+      <div className="hidden sm:block"><Card>
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <Badge
@@ -245,15 +245,41 @@ async function DashboardContent() {
               : "Start Writing"}
           </Link>
         </div>
-      </Card>
+      </Card></div>
 
       {/* Journal statistics */}
       <section>
-        <h2 className="mb-5 font-serif text-2xl font-semibold">
+        <h2 className="mb-3 font-serif text-lg font-semibold sm:mb-5 sm:text-2xl">
           Your Journaling Progress
         </h2>
 
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+        {/* Compact mobile statistics */}
+        <div className="rounded-xl border border-border bg-card p-3 sm:hidden">
+          <div className="grid grid-cols-3 divide-x divide-border text-center">
+            {statistics.slice(0, 3).map((stat, index) => (
+              <div key={stat.label} className="px-1 py-1">
+                <p className="text-xl font-bold tabular-nums">
+                  {stat.value}
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {index === 0 ? "Total" : stat.label}
+                </p>
+              </div>
+            ))}
+          </div>
+
+          <div className="mt-3 flex items-center justify-between border-t border-border pt-3 text-xs text-muted-foreground">
+            <span>
+              Normal: <strong className="text-foreground">{normalJournals}</strong>
+            </span>
+            <span>
+              AI-assisted: <strong className="text-foreground">{aiJournals}</strong>
+            </span>
+          </div>
+        </div>
+
+        {/* Existing desktop statistics */}
+        <div className="hidden gap-4 sm:grid sm:grid-cols-2 lg:grid-cols-5">
           {statistics.map((stat) => (
             <Card key={stat.label}>
               <p className="text-sm text-muted-foreground">
@@ -268,10 +294,10 @@ async function DashboardContent() {
         </div>
       </section>
 
-      {/* Continue writing */}
+{/* Continue writing */}
       <section>
-        <div className="mb-5 flex items-center justify-between">
-          <h2 className="font-serif text-2xl font-semibold">
+        <div className="mb-3 flex items-center justify-between sm:mb-5">
+          <h2 className="font-serif text-lg font-semibold sm:text-2xl">
             Continue Writing
           </h2>
 
@@ -286,7 +312,7 @@ async function DashboardContent() {
         {draftJournals.length === 0 ? (
           <Card>
             <p className="text-muted-foreground">
-              You dont have any unfinished journals.
+              No unfinished journals.
             </p>
 
             <Link
@@ -334,8 +360,8 @@ async function DashboardContent() {
 
       {/* Recent completed journals */}
       <section>
-        <div className="mb-5 flex items-center justify-between">
-          <h2 className="font-serif text-2xl font-semibold">
+        <div className="mb-3 flex items-center justify-between sm:mb-5">
+          <h2 className="font-serif text-lg font-semibold sm:text-2xl">
             Recent Journals
           </h2>
 
