@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useEffect, useRef, useState } from "react";
@@ -506,10 +505,47 @@ export function MediaFragmentEditor({
       )}
       {choice && !file && !controlsBusy && (
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <button type="button" onClick={choice === "image" ? startCamera : startRecording}
-            className="min-h-11 rounded-xl bg-primary px-4 py-3 font-semibold text-primary-foreground">
-            {choice === "image" ? "Take photo" : "Record voice"}
-          </button>
+          {choice === "image" ? (
+            <>
+              {/* Native mobile camera */}
+              <label className="flex min-h-11 cursor-pointer items-center justify-center rounded-xl bg-primary px-4 py-3 font-semibold text-primary-foreground focus-within:ring-2 focus-within:ring-primary md:hidden">
+                Take photo
+                <input
+                  type="file"
+                  accept="image/*"
+                  capture
+                  className="sr-only"
+                  aria-label="Take photo"
+                  onChange={(event) => {
+                    const selected = event.target.files?.[0];
+
+                    if (selected) {
+                      selectFile(selected, "image", true);
+                    }
+
+                    event.target.value = "";
+                  }}
+                />
+              </label>
+
+              {/* Desktop webcam */}
+              <button
+                type="button"
+                onClick={startCamera}
+                className="hidden min-h-11 rounded-xl bg-primary px-4 py-3 font-semibold text-primary-foreground md:block"
+              >
+                Take photo
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={startRecording}
+              className="min-h-11 rounded-xl bg-primary px-4 py-3 font-semibold text-primary-foreground"
+            >
+              Record voice
+            </button>
+          )}
           <label className="relative flex min-h-11 cursor-pointer items-center justify-center rounded-xl border px-4 py-3 font-medium focus-within:ring-2 focus-within:ring-primary">
             {choice === "image" ? "Upload photo" : "Upload audio"}
             <input type="file" className="sr-only" aria-label={choice === "image" ? "Upload photo" : "Upload audio"}
@@ -611,14 +647,32 @@ export function MediaFragmentEditor({
 
           <div className="flex flex-wrap gap-4">
             {mediaType === "image" && isCapturedPhoto && (
-              <button
-                type="button"
-                onClick={startCamera}
-                disabled={controlsBusy}
-                className="min-h-11 rounded-xl border px-4 py-2 text-sm font-medium disabled:opacity-50"
-              >
-                Retake Photo
-              </button>
+              <>
+                <label className="flex min-h-11 cursor-pointer items-center justify-center rounded-xl border px-4 py-2 text-sm font-medium focus-within:ring-2 focus-within:ring-primary md:hidden">
+                  Retake Photo
+                  <input
+                    type="file"
+                    accept="image/*"
+                    capture
+                    disabled={controlsBusy}
+                    className="sr-only"
+                    aria-label="Retake photo"
+                    onChange={(event) => {
+                      const selected = event.target.files?.[0];
+                      if (selected) selectFile(selected, "image", true);
+                      event.target.value = "";
+                    }}
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={startCamera}
+                  disabled={controlsBusy}
+                  className="hidden min-h-11 rounded-xl border px-4 py-2 text-sm font-medium disabled:opacity-50 md:block"
+                >
+                  Retake Photo
+                </button>
+              </>
             )}
 
             <button
